@@ -136,6 +136,15 @@ class ThresholdTests(unittest.TestCase):
         self.assertTrue(self.river(forecast=[(100, 18.0, 1600)]))
         self.assertFalse(self.river(forecast=[(-1, 18.0, 1600)]))
 
+    def test_river_stage_counts_only_within_six_days(self):
+        # The alert names a weekday, which further ahead would be ambiguous.
+        self.assertTrue(self.river(forecast=[(144, 18.0, 1600)]))
+        self.assertFalse(self.river(forecast=[(145, 18.0, 1600)]))
+
+    def test_river_crest_named_is_the_highest_within_six_days(self):
+        s = store(forecast=[(24, 18.5, None), (200, 30.0, None)])
+        self.assertIn("18.5", strings(drawn(river_alert, s)))
+
     def test_river_forecast_points_with_only_a_stage_or_only_a_flow(self):
         self.assertTrue(self.river(forecast=[(24, 18.0, None)]))
         self.assertTrue(self.river(forecast=[(24, None, 3000)]))

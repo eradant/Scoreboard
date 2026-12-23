@@ -26,7 +26,8 @@ def _trouble(store, now):
     if not store.expired("river_forecast", now):
         ahead = [point for point in store.get("river_forecast")
                  if point[0] >= now]
-    stages = [(ft, epoch) for epoch, ft, _ in ahead if ft is not None]
+    stages = [(ft, epoch) for epoch, ft, _ in ahead
+              if ft is not None and epoch - now <= config.RIVER_STAGE_SECONDS]
     if stages:
         ft, epoch = max(stages, key=lambda stage: stage[0])
         if ft >= config.RIVER_ACTION_FT:

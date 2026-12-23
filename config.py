@@ -67,6 +67,9 @@ RIVER_RISE_FACTOR = 2  # forecast at least this many times the current flow
 RIVER_RISE_SECONDS = 48 * 3600
 RIVER_RISE_MIN_CFS = 3000  # a doubling to less than this is not worth telling
 RIVER_ACTION_FT = 18  # or forecast to reach this stage at Grants Pass
+# How far ahead the stage counts. The alert names the crest by weekday, so this
+# has to stay under a week.
+RIVER_STAGE_SECONDS = 6 * 86400
 
 # Downloads pause the panel (median 2.25 s on the board), so they wait for a
 # still screen; see FETCH_OVERDUE_SECONDS.
