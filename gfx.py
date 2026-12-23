@@ -23,6 +23,7 @@ ICE = 0x6DDBFF
 BLUE = 0x2492FF
 SUN = 0xFFB600
 HOT = 0xFF6D24
+GREEN = 0x49DB6D
 
 
 def _key(rgb):

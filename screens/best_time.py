@@ -11,23 +11,24 @@ USES = ("air",)
 STILL = True
 
 _POOR = 40  # a day with no hour scoring this much is not worth praising
-_GREEN = 0x49DB6D
 # (lowest score, bar color) for the hours outside the best two.
 _BARS = ((70, 0x929200), (40, 0x924900), (0, 0x6D2424))
 _BASE = 55  # the row under the bars
 
 
 def _pick(store, now):
-    """(tomorrow, best_window's answer) from what is left of today, or from
-    tomorrow once fewer than two daylight hours are left. The answer is None
-    if the forecast has neither."""
+    """(tomorrow, best_window's answer, aqi) from what is left of today, or
+    from tomorrow once fewer than two daylight hours are left. The answer is
+    None if the forecast has neither. The air quality is today's reading, so
+    aqi is None for tomorrow."""
     hours = store.get("home")["hours"]
-    aqi = None
-    if not store.expired("air", now):
-        aqi = store.get("air")["aqi"]
+    # Hours still to start, and the current one if half of it is left.
+    left = [row for row in hours if row[0] + 3600 - now >= 1800]
     for ahead in (0, 1):
+        aqi = None
+        if not ahead and not store.expired("air", now):
+            aqi = store.get("air")["aqi"]
         rise, sets = sky.sun_times(store.settings, now, ahead)
-        left = [row for row in hours if row[0] + 3600 > now]
         best = scoring.best_window(left, aqi, rise, sets)
         if best:
             break
@@ -49,7 +50,7 @@ def _bars(s, scores, chosen):
     for i, (epoch, score) in enumerate(scores):
         height = int(3 + score * 0.14 + 0.5)
         if timeutil.local(epoch)[3] in chosen:
-            color = _GREEN
+            color = gfx.GREEN
         else:
             color = next(rgb for low, rgb in _BARS if score >= low)
         s.rect(left + i * pitch, _BASE - height, pitch - 2, height, color)
@@ -57,8 +58,8 @@ def _bars(s, scores, chosen):
     middle = left + pitch // 2
     s.text(timeutil.hour_label(scores[0][0]), left, 58, gfx.DIM, 0)
     last = len(scores) - 1
-    s.text(timeutil.hour_label(scores[last][0]), left + pitch * last + pitch - 2,
-           58, gfx.DIM, 0, 1)
+    s.text(timeutil.hour_label(scores[last][0]),
+           left + pitch * last + pitch - 2, 58, gfx.DIM, 0, 1)
     for i, (epoch, _) in enumerate(scores):
         x = middle + i * pitch
         if timeutil.local(epoch)[3] == 12 and 20 < x < 108:
@@ -79,7 +80,7 @@ def draw(s, store, now):
     if poor:
         s.text("POOR", 3, 14, gfx.HOT, 2)
     else:
-        s.text(_range(start, end), 3, 14, _GREEN, 2)
+        s.text(_range(start, end), 3, 14, gfx.GREEN, 2)
 
     # Temperature and wind are the average of the two hours named.
     chosen = (start, start + 1)

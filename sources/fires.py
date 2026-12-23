@@ -10,6 +10,10 @@ REFRESH_S = 30 * 60
 
 _MILES_PER_DEGREE = 69.09
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+# Enough for any fire season here. The order only decides what is left out if
+# there are ever more; the reply says when that happens.
+_RECORDS = 100
+_KEEP = 10  # the nearest fires, for the radar; the screen names two
 # Wildfires that are not fully contained and not known to be under an acre.
 # Filtered by the server so that others cannot use up the few records asked for.
 _WHERE = ("IncidentTypeCategory%3D%27WF%27"
@@ -28,8 +32,9 @@ def url(settings, now):
               "&distance=" + str(config.FIRE_RADIUS_MILES)
             + "&units=esriSRUnit_StatuteMile"
               "&outFields=IncidentName,IncidentSize,PercentContained"
-              "&returnGeometry=true&orderByFields=IncidentSize+DESC"
-              "&resultRecordCount=10&f=json")
+              "&returnGeometry=true&geometryPrecision=3"
+              "&orderByFields=IncidentSize+DESC"
+              "&resultRecordCount=" + str(_RECORDS) + "&f=json")
 
 
 def _miles_and_bearing(lat, lon, to_lat, to_lon):
@@ -42,6 +47,8 @@ def _miles_and_bearing(lat, lon, to_lat, to_lon):
 
 
 def parse(doc, settings):
+    """{"count", "capped", "nearest"}: how many fires, whether the server had
+    more than it sent, and the nearest of them."""
     found = field(doc, "features", list)
     lat = float(settings["HOME_LAT"])
     lon = float(settings["HOME_LON"])
@@ -69,4 +76,7 @@ def parse(doc, settings):
                       "miles": miles, "bearing": bearing})
     fires.sort(key=lambda fire: fire["miles"])
     # No features at all is good news; features we cannot read are not.
-    return require(readable or not found, fires)
+    return require(readable or not found, {
+        "count": len(fires),
+        "capped": doc.get("exceededTransferLimit") is True,
+        "nearest": fires[:_KEEP]})

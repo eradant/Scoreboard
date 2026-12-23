@@ -1,6 +1,7 @@
 """The air, fire and sky screens, and the tables behind them."""
 
 import importlib
+import math
 import os
 import sys
 import unittest
@@ -37,6 +38,12 @@ def empty_store(settings=None):
 def fire(name="Cedar Creek", acres=1240, held=35, miles=18, bearing="NE"):
     return {"name": name, "acres": acres, "held": held, "miles": miles,
             "bearing": bearing}
+
+
+def fires_data(fires, capped=False, count=None):
+    """What the fires source gives for these fires, nearest first."""
+    return {"count": len(fires) if count is None else count,
+            "capped": capped, "nearest": fires[:10]}
 
 
 def bright_around_text(s):
@@ -81,6 +88,24 @@ class EventTableTests(unittest.TestCase):
         dates = [event[:3] for event in tables.SKY_EVENTS]
         self.assertEqual(dates, sorted(dates))
         self.assertEqual(dates[0], (2026, 12, 13))
+
+    def test_2028_showers_are_derived_from_the_2027_peaks(self):
+        showers = [event for event in tables.SKY_EVENTS
+                   if event[0] == 2028 and "ECLIPSE" not in event[3]]
+        self.assertEqual(showers, [
+            (2028, 1, 3, "QUADRANTIDS"), (2028, 4, 21, "LYRIDS"),
+            (2028, 5, 4, "ETA AQUARIIDS"), (2028, 8, 11, "PERSEIDS"),
+            (2028, 10, 20, "ORIONIDS"), (2028, 12, 13, "GEMINIDS")])
+        with open(os.path.join(ROOT, "tables.py")) as f:
+            lines = f.read().split("\n")
+        marked = [line for line in lines if line.endswith("# derived")]
+        self.assertEqual(len(marked), 6)
+
+    def test_a_night_runs_from_noon_to_noon(self):
+        for peak, night in (("2027-04-22T19:00", (2027, 4, 22)),
+                            ("2027-04-22T18:59", (2027, 4, 21)),
+                            ("2027-04-23T18:00", (2027, 4, 22))):
+            self.assertEqual(make_tables.night_of(at(peak)), night, peak)
 
     def test_only_eclipses_seen_from_southern_oregon(self):
         eclipses = [event for event in tables.SKY_EVENTS
@@ -163,7 +188,7 @@ class SkyEventTests(unittest.TestCase):
 
     def test_meteors_only_for_showers(self):
         store = empty_store()
-        for now, moves in ((NOW, True), (at("2027-12-20T20:00"), False)):
+        for now, moves in ((NOW, True), (at("2028-01-05T20:00"), False)):
             s = drawn(sky_event, store, now)
             first = lit(s)
             changed = False
@@ -242,6 +267,15 @@ class NightSkyTests(unittest.TestCase):
             texts = strings(drawn(night_sky, store))
             self.assertEqual(texts[:3], ["ISS 5:43 PM", "6 MIN", word])
 
+    def test_cloud_for_a_pass_more_than_twelve_hours_off(self):
+        store = self.store([(at("2026-12-23T14:45"), 6, 40)], 90)  # 6:45 AM
+        self.assertIn("CLOUDY", strings(drawn(night_sky, store)))
+
+    def test_no_cloud_word_from_an_old_forecast(self):
+        store = self.store([(NOW + 3600, 6, 40)], 90)
+        store.put("home", store.get("home"), NOW - 13 * 3600)
+        self.assertNotIn("CLOUDY", strings(drawn(night_sky, store)))
+
     def test_a_pass_that_is_over_is_not_shown(self):
         sets = sky.sun_times(SETTINGS, NOW)[1]
         store = self.store([(sets + 3600, 6, 40)])
@@ -297,9 +331,9 @@ class SmokeTests(unittest.TestCase):
 
 
 class WildfireTests(unittest.TestCase):
-    def texts(self, fires):
+    def texts(self, fires, **more):
         store = fixture_store()
-        store.put("fires", fires, NOW)
+        store.put("fires", fires_data(fires, **more), NOW)
         return strings(drawn(wildfire, store))
 
     def test_the_two_nearest(self):
@@ -312,6 +346,48 @@ class WildfireTests(unittest.TestCase):
         self.assertEqual(self.texts([fire(acres=None, held=None)]), [
             "1 FIRE", "18 MI NE", "CEDAR CREEK", "SIZE --", "HELD --"])
 
+    def test_a_count_the_server_cut_short_says_so(self):
+        self.assertEqual(
+            self.texts([fire()], capped=True, count=100)[0], "100+ FIRES")
+        self.assertEqual(self.texts([fire()], count=37)[0], "37 FIRES")
+
+    def test_the_rings_are_closed(self):
+        store = fixture_store()
+        store.put("fires", fires_data([fire(miles=1)]), NOW)
+        s = drawn(wildfire, store)
+        for ring in (10, 20, 30):
+            for degrees in range(0, 360):
+                angle = math.radians(degrees)
+                x = math.floor(31 + ring * math.cos(angle) + 0.5)
+                y = math.floor(32 + ring * math.sin(angle) + 0.5)
+                self.assertTrue(
+                    any(s.bitmap[x + dx, y + dy]
+                        for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                        if 0 <= x + dx < 128 and 0 <= y + dy < 64),
+                    (ring, degrees))
+            # The last step of the circle, where the gap was.
+            x = math.floor(31 + ring * math.cos(-0.1) + 0.5)
+            y = math.floor(32 + ring * math.sin(-0.1) + 0.5)
+            self.assertTrue(s.bitmap[x, y], ring)
+
+    def test_the_nearest_fire_flickers(self):
+        store = fixture_store()
+        store.put("fires", fires_data(
+            [fire(miles=40), fire(miles=60, bearing="SW")]), NOW)
+        s = drawn(wildfire, store)
+        hot = gfx.snap(gfx.HOT)
+
+        def dots():
+            return {k for k, c in lit(s).items() if c == hot and k[0] < 62}
+
+        sizes = []
+        for t in (0.0, 0.4, 0.7, 1.1):  # it changes three times a second
+            wildfire.tick(s, store, NOW, t)
+            sizes.append(len(dots()))
+        self.assertEqual(sizes[0], sizes[2])
+        self.assertEqual(sizes[1], sizes[3])
+        self.assertTrue(0 < sizes[1] - sizes[0] <= 20, sizes)
+
     def test_a_long_name_is_cut_to_fit(self):
         texts = self.texts([fire("East Fork Of The Illinois River Complex")])
         self.assertEqual(texts[2], "EAST FORK OF TH")
@@ -321,12 +397,14 @@ class WildfireTests(unittest.TestCase):
 
     def test_the_sweep_leaves_the_picture_showing(self):
         store = fixture_store()
-        store.put("fires", [fire()], NOW)
+        store.put("fires", fires_data([fire()]), NOW)
         sweep = [gfx.snap(rgb) for rgb in (0x006D49, 0x004924, 0x002424)]
         s = drawn(wildfire, store)
 
         def picture():
-            return {k: c for k, c in lit(s).items() if c not in sweep}
+            # All but the sweep and the flickering dot, 18 miles northeast.
+            return {(x, y): c for (x, y), c in lit(s).items()
+                    if c not in sweep and max(abs(x - 36), abs(y - 27)) > 3}
 
         still = picture()
         swept = set()
@@ -354,10 +432,26 @@ class BestTimeTests(unittest.TestCase):
     def test_hours_are_matched_by_time_not_position(self):
         arrived = at("2026-12-22T13:00")
         store = hourly_store(arrived,
-                             temp=lambda h: 52 if h in (9, 10) else 40)
+                             temp=lambda h: {9: 52, 10: 52, 13: 46,
+                                            14: 46}.get(h, 40))
         now = arrived + 7 * 3600  # noon: the warm morning is past
         texts = strings(drawn(best_time, store, now))
-        self.assertNotIn("9-11 AM", texts)
+        self.assertEqual(texts[:2], ["BEST TODAY", "1-3 PM"])
+
+    def test_the_current_hour_counts_with_half_an_hour_left(self):
+        warm = lambda h: 52 if h in (13, 14) else 40
+        for now, window in (("2026-12-22T21:30", "1-3 PM"),  # 1:30 PM
+                            ("2026-12-22T21:31", "2-4 PM")):
+            store = hourly_store(at(now), temp=warm)
+            self.assertEqual(strings(drawn(best_time, store, at(now)))[1],
+                             window, now)
+
+    def test_tomorrow_is_not_judged_by_todays_air(self):
+        now = at("2026-12-23T00:30")
+        store = hourly_store(now, aqi=500)
+        texts = strings(drawn(best_time, store, now))
+        self.assertEqual(texts[0], "BEST TOMORROW")
+        self.assertNotIn("AQI 500", texts)
 
     def test_poor_all_day(self):
         now = at("2026-12-22T16:00")
@@ -407,9 +501,10 @@ class ExtremeTests(unittest.TestCase):
         for aqi in (0, 100, 150, 250, 500):
             store.put("air", {"aqi": aqi}, NOW)
             self.assert_fits(drawn(smoke, store))
-        for count in (0, 1, 2, 99):
-            store.put("fires", [fire("W" * 50, 999999, 100, 75, "NW")]
-                      * count, NOW)
+        for count, capped in ((0, False), (1, False), (2, False),
+                              (99, False), (100, True)):
+            found = [fire("W" * 50, 999999, 100, 75, "NW")] * count
+            store.put("fires", fires_data(found, capped, count), NOW)
             self.assert_fits(drawn(wildfire, store))
 
     def test_sun_and_events_through_two_years(self):

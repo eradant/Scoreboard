@@ -197,6 +197,14 @@ class BestWindowTests(unittest.TestCase):
                          (100, 80, 100))
         self.assertEqual(score(temp=-8, wind=100, aqi=500), 0)
 
+    def test_the_window_ends_by_sunset_to_the_nearest_hour(self):
+        late = lambda h: 30 + h  # the later the better
+        for sets, end in (("2026-12-23T00:43", 17), ("2026-12-23T00:20", 16)):
+            found = scoring.best_window(
+                self.hours(temp=late), None, self.RISE,
+                timeutil.parse_iso(sets))
+            self.assertEqual(found[1], end, sets)
+
     def test_two_hours_must_touch(self):
         day = self.hours()[8:]  # from 8 AM, the first daylight hour
         self.assertIsNone(self.window(day[:1]))

@@ -90,8 +90,8 @@ def draw(s, store, now):
             s.rect(_column(hour) - 2, 55 - rows, 4, rows, gfx.ICE)
     s.text("NOW", 2, 58, gfx.DIM, 0)
     for hour in (6, 12, 18):
-        s.text(timeutil.hour_label(start + hour * 3600), _column(hour), 58, gfx.DIM,
-               0, 0.5)
+        s.text(timeutil.hour_label(start + hour * 3600), _column(hour), 58,
+               gfx.DIM, 0, 0.5)
     tick(s, store, now, 0)
 
 

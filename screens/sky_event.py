@@ -10,7 +10,6 @@ NAME = "sky_event"
 NEEDS = ()
 
 _NIGHT_ENDS = 6 * 3600  # a shower's night lasts until this long after midnight
-_GREEN = 0x49DB6D
 _TRAIL = 0x24246D
 
 _dots = gfx.Dots()
@@ -51,7 +50,8 @@ def draw(s, store, now):
     _words.text(s, name, min(3, gfx.WIDTH - s.width(name)), 3, gfx.WHITE)
     if days:
         width = _words.text(s, str(days), 3, 15, gfx.ICE, 4)
-        _words.text(s, "DAY" if days == 1 else "DAYS", 3 + width + 7, 35, gfx.ICE)
+        _words.text(s, "DAY" if days == 1 else "DAYS", 3 + width + 7, 35,
+                    gfx.ICE)
     else:
         _words.text(s, "TONIGHT" if shower else "TODAY", 3, 22, gfx.ICE, 2)
     _words.text(s, "%s %s %d" % ("PEAK" if shower else "ON",
@@ -60,7 +60,7 @@ def draw(s, store, now):
         # The moon at about midnight of the peak night.
         night = timeutil.noon(now - _NIGHT_ENDS) + days * timeutil.DAY
         lit = timeutil.moon(night + timeutil.DAY // 2)[0]
-        word, color = (("DARK MOON", _GREEN) if lit <= 30
+        word, color = (("DARK MOON", gfx.GREEN) if lit <= 30
                        else ("HALF MOON", gfx.SUN) if lit <= 70
                        else ("BRIGHT MOON", gfx.DIM))
         _words.text(s, word, 126, 51, color, 0, 1)

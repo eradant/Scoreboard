@@ -44,7 +44,8 @@ MEDIAN_CFS = (
 )
 
 # Meteor shower peak nights and eclipses, in date order. Sources are in
-# tools/make_tables.py.
+# tools/make_tables.py. Those marked derived are not from a published
+# calendar: they are a sidereal year after the IMO's 2027 peaks.
 SKY_EVENTS = (
     (2026, 12, 13, "GEMINIDS"),
     (2027, 1, 3, "QUADRANTIDS"),
@@ -53,7 +54,13 @@ SKY_EVENTS = (
     (2027, 8, 12, "PERSEIDS"),
     (2027, 10, 21, "ORIONIDS"),
     (2027, 12, 13, "GEMINIDS"),
+    (2028, 1, 3, "QUADRANTIDS"),  # derived
     (2028, 1, 11, "PARTIAL LUNAR ECLIPSE"),
+    (2028, 4, 21, "LYRIDS"),  # derived
+    (2028, 5, 4, "ETA AQUARIIDS"),  # derived
+    (2028, 8, 11, "PERSEIDS"),  # derived
+    (2028, 10, 20, "ORIONIDS"),  # derived
+    (2028, 12, 13, "GEMINIDS"),  # derived
     (2028, 12, 31, "PARTIAL LUNAR ECLIPSE"),
 )
 

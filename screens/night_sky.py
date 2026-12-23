@@ -15,7 +15,6 @@ _MIN_ELEVATION = 20  # degrees, for a pass to clear hills and trees
 _DARK_AFTER = 20 * 60  # after sunset or before sunrise: the sky is dark
 _LIT_UNTIL = 150 * 60  # and the station is out of the earth's shadow
 _ARC = 0x24496D
-_GREEN = 0x49DB6D
 
 _dots = gfx.Dots()
 _words = gfx.Words()
@@ -48,13 +47,13 @@ def _next_pass(store, now):
     return None
 
 
-def _cloud_word(store, at):
-    """(word, color) for the cloud forecast for that time, or None."""
-    if not store.expired("home", at):
+def _cloud_word(store, now, at):
+    """(word, color) for the cloud forecast for the time at, or None."""
+    if not store.expired("home", now):
         for epoch, _, _, _, _, cloud in store.get("home")["hours"]:
             if epoch <= at < epoch + 3600:
                 if cloud < 30:
-                    return "CLEAR", _GREEN
+                    return "CLEAR", gfx.GREEN
                 if cloud < 70:
                     return "PARTLY", gfx.SUN
                 return "CLOUDY", gfx.DIM
@@ -97,7 +96,8 @@ def draw(s, store, now):
 
     # How clear it will be: at the pass, or else early this evening.
     sets = sky.sun_times(store.settings, now)[1]
-    cloud = _cloud_word(store, found[0] if found else max(now, sets + 3600))
+    cloud = _cloud_word(store, now,
+                        found[0] if found else max(now, sets + 3600))
     if cloud:
         _words.text(s, cloud[0], 126, 2, cloud[1], 0, 1)
 

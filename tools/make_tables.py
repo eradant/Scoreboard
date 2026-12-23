@@ -26,9 +26,7 @@ _HORIZONS = os.path.join(fakes.ROOT, "tests", "fixtures",
 #   AMS      https://www.amsmeteors.org/calendar/
 # The two agree on the night, except for the 2027 Lyrids, where the IMO's
 # maximum (April 23 01:40 UT) falls on the evening of the 22nd and the AMS
-# names the night before; the IMO is followed. Neither had published 2028 yet
-# (imo.net/files/meteor-shower/cal2028.pdf was not there), so no 2028 showers
-# are listed. Add them here when the calendar is out.
+# names the night before; the IMO is followed.
 _SHOWERS = (
     (2026, 12, 13, "GEMINIDS"),
     (2027, 1, 3, "QUADRANTIDS"),
@@ -37,6 +35,21 @@ _SHOWERS = (
     (2027, 8, 12, "PERSEIDS"),
     (2027, 10, 21, "ORIONIDS"),
     (2027, 12, 13, "GEMINIDS"),
+)
+# Neither had published 2028 (imo.net/files/meteor-shower/cal2028.pdf was not
+# there on 2026-12-22), so those nights are derived: a shower recurs at the same
+# solar longitude, so one sidereal year after its 2027 peak. Replace them with
+# the IMO's when its calendar is out.
+_SIDEREAL_YEAR = 31558150  # seconds, 365.25636 days
+# UT peaks from the IMO 2027 calendar. It gives the Orionids a date only
+# (October 22), so theirs is taken as 09h, before dawn on the night it names.
+_PEAKS_2027 = (
+    ("2027-01-04T03:25", "QUADRANTIDS"),
+    ("2027-04-23T01:40", "LYRIDS"),
+    ("2027-05-06T09:00", "ETA AQUARIIDS"),
+    ("2027-08-13T09:00", "PERSEIDS"),  # "08h to 10h"
+    ("2027-10-22T09:00", "ORIONIDS"),
+    ("2027-12-14T20:00", "GEMINIDS"),
 )
 # Eclipses of which more than a penumbra can be seen from southern Oregon, by
 # local date. Candidates from NASA's catalogs, opened 2026-12-22:
@@ -59,6 +72,19 @@ _PLANET_DEGREES = 10
 _SUN_DEGREES = -6
 _PLANETS = ("mercury", "venus", "mars", "jupiter", "saturn")
 _STEP_SECONDS = 20 * 60  # between the values in the Horizons file
+
+
+def night_of(epoch):
+    """(year, month, day) of the evening that starts the night nearest a time;
+    a night runs from local noon to the next."""
+    return timeutil.local(epoch - timeutil.DAY // 2)[:3]
+
+
+def derived_showers():
+    """The 2028 events, from the 2027 peak times."""
+    return tuple(
+        night_of(timeutil.parse_iso(peak) + _SIDEREAL_YEAR) + (name,)
+        for peak, name in _PEAKS_2027)
 
 
 def medians(path, site):
@@ -123,12 +149,15 @@ def render():
         lines.append("    %s," % ", ".join(
             str(flow) for flow in flows[start:start + 10]))
     lines.append(")")
+    derived = derived_showers()
     lines += ["",
               "# Meteor shower peak nights and eclipses, in date order. Sources are in",
-              "# tools/make_tables.py.",
+              "# tools/make_tables.py. Those marked derived are not from a published",
+              "# calendar: they are a sidereal year after the IMO's 2027 peaks.",
               "SKY_EVENTS = ("]
     lines += ['    (%d, %d, %d, "%s"),' % event
-              for event in sorted(_SHOWERS + _ECLIPSES)]
+              + ("  # derived" if event in derived else "")
+              for event in sorted(_SHOWERS + derived + _ECLIPSES)]
     lines += [")",
               "",
               "# Planets up at mid-month, from tests/fixtures/horizons_planets.txt.",

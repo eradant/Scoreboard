@@ -9,7 +9,7 @@ STILL = True
 
 # (highest index, words, color) of each of the six official categories.
 _CATEGORIES = (
-    (50, "GOOD", 0x49DB6D),
+    (50, "GOOD", gfx.GREEN),
     (config.SMOKE_AQI, "MODERATE", 0xFFDB00),
     (150, "UNHEALTHY FOR SOME", 0xFF6D00),
     (200, "UNHEALTHY", 0xFF2424),

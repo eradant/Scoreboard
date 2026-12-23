@@ -107,8 +107,13 @@ class FireUrlTests(unittest.TestCase):
             " AND (IncidentSize IS NULL OR IncidentSize>=1)"])
         self.assertNotIn(" ", fires.url(SETTINGS, NOW))
 
-    def test_asks_for_ten_fires(self):
-        self.assertIn("&resultRecordCount=10&", fires.url(SETTINGS, NOW))
+    def test_asks_for_a_hundred_fires_and_only_what_is_used(self):
+        query = urllib.parse.parse_qs(
+            urllib.parse.urlsplit(fires.url(SETTINGS, NOW)).query)
+        self.assertEqual(query["resultRecordCount"], ["100"])
+        self.assertEqual(query["outFields"],
+                         ["IncidentName,IncidentSize,PercentContained"])
+        self.assertEqual(query["geometryPrecision"], ["3"])
 
 
 class HomeTests(unittest.TestCase):
@@ -381,8 +386,9 @@ def fire(name, acres, held, lat, lon):
 class FireTests(unittest.TestCase):
     def test_contained_and_tiny_fires_are_dropped(self):
         data = parse(fires)
-        self.assertEqual([f["name"] for f in data], ["SHASTA"])
-        shasta_fire = data[0]
+        self.assertEqual((data["count"], data["capped"]), (1, False))
+        self.assertEqual([f["name"] for f in data["nearest"]], ["SHASTA"])
+        shasta_fire = data["nearest"][0]
         self.assertEqual(shasta_fire["acres"], 1.62)
         self.assertIsNone(shasta_fire["held"])
         self.assertEqual(shasta_fire["miles"], 65)
@@ -398,12 +404,29 @@ class FireTests(unittest.TestCase):
         ]})
         self.assertEqual(
             [(f["name"], f["miles"], f["bearing"], f["acres"], f["held"])
-             for f in data],
+             for f in data["nearest"]],
             [("NEAR NORTH", 7, "N", None, None),
              ("FAR EAST", 51, "E", 500, 10)])
 
     def test_no_fires_is_valid(self):
-        self.assertEqual(parse(fires, {"features": []}), [])
+        self.assertEqual(parse(fires, {"features": []}),
+                         {"count": 0, "capped": False, "nearest": []})
+
+    def test_keeps_the_nearest_few_and_counts_them_all(self):
+        # Farthest first, and the nearest has no size yet: both ways a
+        # reply ordered by size can list them.
+        found = [fire("BIG %d" % i, 1000 - i, 0, 42.43 + (40 - i) / 50,
+                      -123.32) for i in range(30)]
+        found.append(fire("NEW", None, None, 42.44, -123.32))
+        data = parse(fires, {"features": found})
+        self.assertEqual((data["count"], len(data["nearest"])), (31, 10))
+        self.assertEqual(data["nearest"][0]["name"], "NEW")
+        self.assertEqual(data["nearest"][1]["name"], "BIG 29")
+
+    def test_says_when_the_server_had_more(self):
+        doc = {"features": [fire("ONE", 5, 0, 42.53, -123.32)],
+               "exceededTransferLimit": True}
+        self.assertTrue(parse(fires, doc)["capped"])
 
 
 class PassTests(unittest.TestCase):

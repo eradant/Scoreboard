@@ -64,6 +64,9 @@ def best_window(hours, aqi, rise, set):
     hours are those of the "home" data and aqi may be None. The hours returned
     are local, 13 and 15 for 1 to 3 PM; scores is [(epoch, score)] of every
     daylight hour. None if no two adjoining daylight hours are given.
+
+    A daylight hour has its middle between rise and set, so the last one ends
+    no later than sunset rounded to the nearest hour.
     """
     scores = sorted(
         (epoch, _comfort(temp, snow_in, rain_in, wind, aqi))
