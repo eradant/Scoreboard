@@ -1,0 +1,246 @@
+{
+  "pedts": "HGIFZ",
+  "issuedTime": "2026-12-22T23:03:00Z",
+  "wfo": "MFR",
+  "timeZone": "PST8PDT",
+  "primaryName": "Stage",
+  "primaryUnits": "ft",
+  "secondaryName": "Flow",
+  "secondaryUnits": "kcfs",
+  "data": [
+    {
+      "validTime": "2026-12-23T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.27,
+      "secondary": 1.35
+    },
+    {
+      "validTime": "2026-12-23T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.23,
+      "secondary": 1.31
+    },
+    {
+      "validTime": "2026-12-23T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.2,
+      "secondary": 1.29
+    },
+    {
+      "validTime": "2026-12-23T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.19,
+      "secondary": 1.28
+    },
+    {
+      "validTime": "2026-12-24T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.18,
+      "secondary": 1.27
+    },
+    {
+      "validTime": "2026-12-24T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.17,
+      "secondary": 1.26
+    },
+    {
+      "validTime": "2026-12-24T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.17,
+      "secondary": 1.26
+    },
+    {
+      "validTime": "2026-12-24T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.19,
+      "secondary": 1.28
+    },
+    {
+      "validTime": "2026-12-25T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.43,
+      "secondary": 1.49
+    },
+    {
+      "validTime": "2026-12-25T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.14,
+      "secondary": 2.21
+    },
+    {
+      "validTime": "2026-12-25T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.85,
+      "secondary": 3.03
+    },
+    {
+      "validTime": "2026-12-25T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.95,
+      "secondary": 3.15
+    },
+    {
+      "validTime": "2026-12-26T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.52,
+      "secondary": 2.63
+    },
+    {
+      "validTime": "2026-12-26T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.99,
+      "secondary": 2.05
+    },
+    {
+      "validTime": "2026-12-26T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.66,
+      "secondary": 1.71
+    },
+    {
+      "validTime": "2026-12-26T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.54,
+      "secondary": 1.6
+    },
+    {
+      "validTime": "2026-12-27T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.67,
+      "secondary": 1.72
+    },
+    {
+      "validTime": "2026-12-27T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.09,
+      "secondary": 2.15
+    },
+    {
+      "validTime": "2026-12-27T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.34,
+      "secondary": 2.43
+    },
+    {
+      "validTime": "2026-12-27T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.22,
+      "secondary": 2.29
+    },
+    {
+      "validTime": "2026-12-28T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.96,
+      "secondary": 2.01
+    },
+    {
+      "validTime": "2026-12-28T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.72,
+      "secondary": 1.77
+    },
+    {
+      "validTime": "2026-12-28T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.59,
+      "secondary": 1.64
+    },
+    {
+      "validTime": "2026-12-28T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.53,
+      "secondary": 1.59
+    },
+    {
+      "validTime": "2026-12-29T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.5,
+      "secondary": 1.56
+    },
+    {
+      "validTime": "2026-12-29T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.47,
+      "secondary": 1.53
+    },
+    {
+      "validTime": "2026-12-29T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.45,
+      "secondary": 1.51
+    },
+    {
+      "validTime": "2026-12-29T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.45,
+      "secondary": 1.51
+    },
+    {
+      "validTime": "2026-12-30T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.46,
+      "secondary": 1.52
+    },
+    {
+      "validTime": "2026-12-30T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 1.6,
+      "secondary": 1.65
+    },
+    {
+      "validTime": "2026-12-30T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.02,
+      "secondary": 2.08
+    },
+    {
+      "validTime": "2026-12-30T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.52,
+      "secondary": 2.63
+    },
+    {
+      "validTime": "2026-12-31T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.83,
+      "secondary": 3
+    },
+    {
+      "validTime": "2026-12-31T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.95,
+      "secondary": 3.15
+    },
+    {
+      "validTime": "2026-12-31T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.91,
+      "secondary": 3.1
+    },
+    {
+      "validTime": "2026-12-31T18:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.78,
+      "secondary": 2.94
+    },
+    {
+      "validTime": "2027-01-01T00:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.69,
+      "secondary": 2.83
+    },
+    {
+      "validTime": "2027-01-01T06:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.65,
+      "secondary": 2.79
+    },
+    {
+      "validTime": "2027-01-01T12:00:00Z",
+      "generatedTime": "2026-12-22T23:09:34Z",
+      "primary": 2.64,
+      "secondary": 2.77
+    }
+  ]
+}

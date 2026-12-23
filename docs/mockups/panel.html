@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>LED panel mockups</title>
+<meta name="claude:search" content="Interactive mockups of new screens for a 128 by 64 RGB LED matrix display: weather, snowfall, river flow, freezing level, air quality, night sky and an aurora visualizer. Pick a screen to see it animated on a simulated panel, or let the screens rotate. Black pixel panels on a warm orange wall. Also known as an LED matrix simulator or pixel display gallery.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--wall:#e07a52;--ink:#210f09;--deep:#c9623b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--wall);color:var(--ink);font:17px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+section,header,footer{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+section>*,header>*,footer>*{max-width:1160px;margin-inline:auto}
+h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:30px}
+h3{font-size:21px}
+p{margin:6px 0 0;max-width:66ch}
+#case{margin-top:22px;background:#0b0a0a;border-radius:10px;padding:clamp(8px,1.4vw,18px);box-shadow:0 3px 0 #3a3634 inset,0 22px 0 -8px var(--deep);text-align:center}
+#case canvas{display:block;margin:auto}
+#bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:34px}
+#cap{flex:1 1 280px}
+#cap p{margin:2px 0 0}
+button{font:600 16px Barlow,sans-serif;color:inherit;cursor:pointer}
+#bar button{min-height:46px;padding:0 20px;border:0;border-radius:8px;background:var(--ink);color:#fff}
+#bar button[aria-pressed=true]{background:#fff;color:var(--ink)}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.alt{background:var(--deep)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:28px 24px;margin-top:22px}
+.tag{font-weight:600;font-size:15px;margin-top:3px}
+@media(min-width:900px){.three{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.grid button{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;width:100%;padding:0;border:0;background:none;text-align:left}
+.led{display:block;background:#0b0a0a;border-radius:6px;padding:8px;overflow:hidden}
+.led canvas{display:block;margin:auto}
+.grid button[aria-current=true] .led{box-shadow:0 0 0 4px #fff}
+.grid h3{margin-top:12px}
+.grid span.d{display:block;font-weight:400;margin-top:3px}
+footer{background:var(--ink);color:#fbe9e1}
+footer ul{padding-left:20px;margin-block:12px 0}
+footer li{margin-bottom:8px;max-width:75ch}
+</style></head><body>
+<header>
+<h1>The new scoreboard lineup</h1>
+<p>Your picks plus ten new ideas, drawn at your panel's real 128 × 64 pixels. Each screen says whether its numbers are real or samples.</p>
+<div id="case"><canvas id="main" role="img" aria-label="Simulated LED panel"></canvas></div>
+<div id="bar"><div id="cap" aria-live="off"><h2 id="nm"></h2><p id="ds"></p></div>
+<button id="next">Next screen</button><button id="viz" aria-pressed="false">Visualizer</button><button id="auto" aria-pressed="true">Auto-rotate</button></div>
+</header>
+<section class="alt"><h2>Locked in</h2><p>Your picks from round one, now set to your own mountains.</p><div class="grid" data-g="a"></div></section>
+<section><h2>New: on the river</h2><p>Live USGS gauges on the Rogue, plus the National Weather Service river forecast.</p><div class="grid three" data-g="r"></div></section>
+<section class="alt"><h2>New: for snowboard days</h2><div class="grid" data-g="m"></div></section>
+<section><h2>New: around home</h2><div class="grid three" data-g="o"></div></section>
+<footer><h2>What it would take</h2><ul>
+<li>Every source tested for these screens is free. Only road conditions need a sign-up key.</li>
+<li>Snowfall figures come from a weather model at each mountain's elevation, not from the resorts. "Last 24h" here is the full-day total for Dec 21. Expect these to differ from the official snow reports.</li>
+<li>Mt Shasta has no nearby station in the federal snow network, so its depth would need a separate California source.</li>
+<li>Seasonal screens can take turns: snow and road in winter, smoke and fire in summer, river all year.</li>
+<li>No new parts are needed for anything on this page.</li>
+</ul></footer>
+<script>
+{
+const W=128,H=64,$=i=>document.getElementById(i);
+let fb;
+const px=(x,y,c)=>{x|=0;y|=0;if(x<0||y<0||x>=W||y>=H)return;const i=(y*W+x)*3;fb[i]=c>>16;fb[i+1]=c>>8&255;fb[i+2]=c&255};
+const rect=(x,y,w,h,c)=>{for(let j=0;j<h;j++)for(let i=0;i<w;i++)px(x+i,y+j,c)};
+const disc=(x,y,r,c)=>{for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)if(i*i+j*j<=r*r+r*.6)px(x+i,y+j,c)};
+const line=(x0,y0,x1,y1,c)=>{const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0),1);for(let i=0;i<=n;i++)px(Math.round(x0+(x1-x0)*i/n),Math.round(y0+(y1-y0)*i/n),c)};
+const mix=(a,b,k)=>{k=Math.max(0,Math.min(1,k));const f=s=>Math.round((a>>s&255)*(1-k)+(b>>s&255)*k)<<s;return f(16)|f(8)|f(0)};
+const rnd=n=>{const s=Math.sin(n*127.1+11.7)*43758.5453;return s-Math.floor(s)};
+// 5x7 font, one hex byte per column, low bit at top
+const M={' ':'000000','!':'5F','"':'070007','%':'2313086462','+':'08083E0808',',':'5030','-':'080808','.':'6060','/':'2010080402',"'":'07',':':'3636','°':'020502',
+0:'3E4141413E',1:'427F40',2:'6251494946',3:'2241494936',4:'1814127F10',5:'2745454539',6:'3E49494932',7:'0171090503',8:'3649494936',9:'264949493E',
+A:'7E1111117E',B:'7F49494936',C:'3E41414122',D:'7F4141413E',E:'7F49494941',F:'7F09090901',G:'3E4149497A',H:'7F0808087F',I:'417F41',J:'2040413F01',K:'7F08142241',L:'7F40404040',M:'7F020C027F',N:'7F0408107F',O:'3E4141413E',P:'7F09090906',Q:'3E4151215E',R:'7F09192946',S:'2649494932',T:'01017F0101',U:'3F4040403F',V:'1F2040201F',W:'3F4038403F',X:'6314081463',Y:'0304780403',Z:'6151494543'};
+// 3x5 font, one octal digit per row
+const S={A:'25755',B:'65656',C:'34443',D:'65556',E:'74647',F:'74644',G:'34553',H:'55755',I:'72227',J:'11152',K:'55655',L:'44447',M:'57755',N:'65555',O:'25552',P:'65644',Q:'25563',R:'65655',S:'34216',T:'72222',U:'55557',V:'55552',W:'55775',X:'55255',Y:'55222',Z:'71247',0:'75557',1:'26227',2:'71747',3:'71717',4:'55711',5:'74717',6:'74757',7:'71111',8:'75757',9:'75717','-':'00700','.':'00002',':':'02020','/':'11244','°':'25200','%':'51245','+':'02720',"'":'22000','"':'55000',',':'00024',' ':'00000'};
+const mask=(s,small)=>{const cols=[];for(const ch of String(s)){if(small){const g=S[ch]||S[' '];for(let b=2;b>=0;b--){let v=0;for(let r=0;r<5;r++)v|=(g[r]>>b&1)<<r;cols.push(v)}}else{const g=M[ch]||M[' '];for(let i=0;i<g.length;i+=2)cols.push(parseInt(g.substr(i,2),16))}cols.push(0)}cols.pop();const h=small?5:7;return Array.from({length:h},(_,r)=>cols.map(c=>c>>r&1))};
+const epx=m=>{const h=m.length,w=m[0].length,o=Array.from({length:h*2},()=>Array(w*2).fill(0)),g=(y,x)=>m[y]?.[x]||0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=m[y][x],a=g(y-1,x),b=g(y,x+1),c=g(y,x-1),d=g(y+1,x);o[2*y][2*x]=c===a&&c!==d&&a!==b?a:p;o[2*y][2*x+1]=a===b&&a!==c&&b!==d?b:p;o[2*y+1][2*x]=d===c&&d!==b&&c!==a?c:p;o[2*y+1][2*x+1]=b===d&&b!==a&&d!==c?d:p}return o};
+const memo={};
+// size: 0 small, 1 normal, 2 double, 4 quadruple. align: 0 left, .5 center, 1 right
+const text=(s,x,y,c,size=1,al=0)=>{const k=size+'|'+s;let m=memo[k];if(!m){m=mask(s,!size);if(size>1)m=epx(m);if(size>2)m=epx(m);memo[k]=m}const x0=Math.round(x-m[0].length*al);m.forEach((r,j)=>r.forEach((v,i)=>v&&px(x0+i,y+j,typeof c==='function'?c(j/m.length):c)));return m[0].length};
+const WH=0xffffff,DIM=0x9292b6,ICE=0x6ddbff,BLUE=0x2492ff,SUN=0xffb600,HOT=0xff6d24,GRN=0x49db6d,PINK=0xff4992;
+const flakes=(t,n,c,y1=H,sp=9)=>{for(let i=0;i<n;i++){const v=sp*(.6+rnd(i+50));px((rnd(i)*W+Math.sin(t*.8+i)*3+W)%W,(rnd(i+9)*y1+t*v)%y1,i%3?c:WH)}};
+const cloud=(x,y,c)=>{disc(x+5,y+6,4,c);disc(x+11,y+4,5,c);disc(x+17,y+6,4,c);rect(x+4,y+6,15,5,c)};
+const sunny=(x,y,r,t)=>{disc(x,y,r,SUN);for(let i=0;i<8;i++){const a=i*Math.PI/4+t*.3;line(x+Math.cos(a)*(r+3),y+Math.sin(a)*(r+3),x+Math.cos(a)*(r+5),y+Math.sin(a)*(r+5),SUN)}};
+const mini=(k,x,y,t)=>{if(k==='sun'){disc(x+7,y+7,4,SUN);for(let i=0;i<8;i++){const a=i*Math.PI/4;px(Math.round(x+7+Math.cos(a)*7),Math.round(y+7+Math.sin(a)*7),SUN)}return}
+if(k==='part')disc(x+11,y+4,3,SUN);const c=k==='snow'?0xb6b6db:WH;disc(x+4,y+7,2,c);disc(x+8,y+5,3,c);disc(x+12,y+7,2,c);rect(x+3,y+7,10,3,c);
+if(k==='snow')for(let i=0;i<4;i++)px(x+3+i*3,y+11+(Math.floor(t*3)+i*2)%5,ICE)};
+const ridge=(x,p)=>{for(let i=1;i<p.length;i++)if(x<=p[i][0]){const[a,b]=p[i-1],[c,d]=p[i];return b+(d-b)*(x-a)/(c-a)}return 99};
+const now=()=>{const d=new Date();return{t:(d.getHours()%12||12)+':'+String(d.getMinutes()).padStart(2,'0'),d:d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}).toUpperCase()}};
+const auro=Array.from({length:W*H},(_,i)=>{const x=i%W,y=i/W|0;return(Math.sin(x*.07)+Math.sin(x*.031+y*.05)*1.5+Math.sin(x*.19+y*.02)*.4)*7+64});
+const MT=[
+{n:'MT ASHLAND',s:2,f:8,d:12,p:[[44,66],[62,50],[76,41],[88,32],[95,30],[104,31],[114,40],[130,47]],ball:1},
+{n:'MT SHASTA',s:0,f:15,d:0,p:[[44,66],[62,49],[74,33],[79,31],[84,37],[101,17],[107,20],[118,37],[130,52]]},
+{n:'MT BACHELOR',s:5,f:13,d:11,p:[[44,66],[62,52],[78,36],[89,25],[95,22],[101,25],[113,37],[130,52]]},
+{n:'HOOD MEADOWS',s:12,f:19,d:68,p:[[44,66],[60,54],[76,40],[88,26],[97,14],[102,21],[107,26],[117,42],[130,52]]}];
+const cyc=(t,n,s)=>Math.floor(t/s)%n;
+const curve=(v,x0,w,y0,h,lo,hi)=>x=>{const k=Math.max(0,Math.min(v.length-1.001,(x-x0)/w*(v.length-1))),i=k|0;return y0-(v[i]+(v[i+1]-v[i])*(k-i)-lo)/(hi-lo)*h};
+const FLOW=[1.15,1.17,1.16,1.17,1.15,1.17,1.17,1.15,1.16,1.17,1.15,1.15,1.14,1.16,1.17,1.16,1.15,1.18,1.18,1.17,1.22,1.25,1.32,1.3,1.38,1.38,1.37,1.37];
+const FC=[1.35,1.31,1.29,1.28,1.27,1.26,1.26,1.28,1.49,2.21,3.03,3.15,2.63,2.05,1.71,1.6,1.72,2.15,2.43,2.29,2.01,1.77];
+const list=[
+{g:'a',n:'Right now',d:'Temperature, high and low, and what it feels like. The icon moves with the weather.',f(t){cloud(5,8,0xb6b6db);for(let i=0;i<7;i++){const y=(t*7+i*5)%14;px(8+i*3,21+y,i%2?ICE:WH)}text('34°',38,6,WH,4);text('38',126,7,HOT,1,1);text('HI',111,9,DIM,0,1);text('21',126,20,BLUE,1,1);text('LO',111,22,DIM,0,1);rect(0,40,W,1,0x242449);text('LIGHT SNOW',4,45,ICE);text('FEELS 26°   WIND 12 NW',4,56,DIM,0)}},
+{g:'a',r:1,n:'Snow report',d:'Cycles through your four mountains, each with its own skyline. Depth is from the nearest snow station.',f(t){const m=MT[cyc(t,4,3.5)];flakes(t,30,0x6d92db);for(let x=44;x<W;x++){const r=ridge(x,m.p),dn=ridge(x+1,m.p)>r;for(let y=Math.ceil(r);y<H;y++)px(x,y,y<r+7+4*Math.sin(x*1.3)&&r<44?WH:dn?0x24496d:0x496db6)}if(m.ball){rect(97,27,1,4,DIM);disc(97,26,2,WH)}rect(0,0,m.n.length*6+3,12,0);text(m.n,3,3,WH);text(m.s+'"',3,14,ICE,4);text('LAST 24H',3,46,WH,0);text('+'+m.f+'" 5 DAYS',3,55,ICE,0);if(m.d)text(m.d+'" DEEP',126,3,SUN,0,1)}},
+{g:'a',r:1,n:'Mountain comparison',d:'All four side by side: last 24 hours as bars, next five days on the right.',f(){text('LAST 24H',56,1,DIM,0);text('5 DAY',126,1,DIM,0,1);[['MEADOWS',12,19],['BACHELOR',5,13],['ASHLAND',2,8],['SHASTA',0,15]].forEach(([n,a,b],i)=>{const y=10+i*14,w=Math.max(1,Math.round(a*2.4));text(n,2,y,i?WH:SUN);rect(56,y,w,7,i?BLUE:ICE);text(a+'"',58+w,y,WH);text('+'+b,126,y+1,ICE,0,1);if(i<3)rect(2,y+10,124,1,0x242424)})}},
+{g:'a',r:1,n:'Five-day forecast',d:'Highs, lows and snow by day, shown here for Mt Ashland.',f(t){text('MT ASHLAND',64,1,ICE,0,.5);[['WED','part',28,16,''],['THU','snow',26,18,'5"'],['FRI','part',26,15,''],['SAT','snow',25,15,'3"'],['SUN','part',22,12,'']].forEach(([d,k,h,l,s],i)=>{const c=13+i*25.5;text(d,c,9,i?DIM:WH,0,.5);mini(k,Math.round(c-8),15,t);text(h,c,35,WH,1,.5);text(l,c,45,BLUE,1,.5);if(s)text(s,c,56,ICE,0,.5);if(i<4)rect(Math.round(c+12),9,1,52,0x242424)})}},
+{g:'a',n:'Next 24 hours',d:'Temperature curve on top, snowfall by the hour underneath.',f(t){const T=x=>30+7*Math.sin(x/128*6.3+.3)+2*Math.sin(x/11),Y=x=>Math.round(44-(T(x)-20)*1.55);for(let x=0;x<W;x++){const y=Y(x);for(let j=y+1;j<45;j++)px(x,j,mix(0x6d2424,0x000024,(j-y)/(46-y)));px(x,y,mix(BLUE,SUN,(T(x)-21)/17));px(x,y+1,mix(BLUE,SUN,(T(x)-21)/17))}for(let i=0;i<24;i++){const v=Math.max(0,Math.round(8*Math.sin((i-4)/7)));rect(4+i*5,55-v,4,v,ICE)}text('NEXT 24H',2,2,WH,0);text('HI 38°',126,2,HOT,0,1);text('LO 21°',126,9,BLUE,0,1);['NOW','12A','6A','12P'].forEach((s,i)=>text(s,2+i*34,58,DIM,0));px(1+Math.floor(t*12)%126,Y(1+Math.floor(t*12)%126),WH)}},
+{g:'a',n:'Powder alert',d:'Takes over the display when a mountain passes a snowfall number you choose. Meadows would have set off a 10-inch alert yesterday.',f(t){const o=Math.floor(t*14);for(let x=0;x<W;x++)for(const y of[0,1,2,61,62,63])px(x,y,((x+(y<9?y:63-y)+o)%12)<6?PINK:0);text('POWDER DAY',64,9,WH,2,.5);text('HOOD MEADOWS 12"',64,29,ICE,1,.5);text('LIFTS OPEN 9:00',64,41,SUN,1,.5);text('HWY 35 CHAINS ON',64,53,DIM,0,.5)}},
+{g:'a',r:1,n:'Sun and moon',d:'Sunrise, sunset, day length and moon phase, worked out for the Grants Pass area.',f(t){for(let x=0;x<90;x++)for(let y=46;y<48;y++)px(x,y,y<47?0x926d24:0x492400);for(let i=0;i<=30;i++){const a=Math.PI*(1-i/30);px(Math.round(45+38*Math.cos(a)),Math.round(45-36*Math.sin(a)),0x6d6d92)}const a=Math.PI*(1-(t/16+.35)%1);disc(Math.round(45+38*Math.cos(a)),Math.round(45-36*Math.sin(a)),4,SUN);rect(0,48,90,3,0);text('7:39',2,54,HOT);text('4:43',88,54,PINK,1,1);text('9H 04M',45,34,WH,0,.5);const X=110,R=11;for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++)if(i*i+j*j<=R*R+5)px(X+i,18+j,i<-Math.sqrt(R*R+5-j*j)+1.5?0x242449:((i+4)**2+(j+3)**2<8||(i-4)**2+(j-4)**2<6)?0x9292b6:0xdbdbdb);text('99%',X,35,WH,1,.5);text('WAXING',X,48,DIM,0,.5)}},
+{g:'a',n:'Clock',d:'A quiet default for evenings. This one shows your actual time.',f(t){flakes(t,16,0x24496d,H,5);const n=now();text(n.t,64,10,k=>mix(WH,ICE,k),4,.5);text(n.d,4,52,DIM);text('34°',124,52,SUN,1,1)}},
+{g:'a',n:'Best time to go out',d:'Scores each hour on temperature, wind and air quality for a ride, run or hike.',f(t){text('BEST TODAY',3,3,DIM);text('1-3 PM',3,14,GRN,2);text('52°',126,3,SUN,1,1);text('6 MPH',126,14,ICE,1,1);text('AQI 42',126,25,WH,1,1);[.1,.15,.3,.45,.6,.8,1,1,.7,.5,.25,.1].forEach((v,i)=>{const h=Math.round(3+v*14),on=v===1;rect(4+i*10,55-h,8,h,on?(Math.floor(t*2)%2?GRN:0x92ff92):v>.55?0x929200:v>.28?0x924900:0x6d2424)});['7A','12P','6P'].forEach((s,i)=>text(s,[4,54,114][i],58,DIM,0))}},
+{g:'a',n:'Night sky',d:'Space station passes, visible planets and how clear it will be.',f(t){for(let i=0;i<46;i++)px(rnd(i)*W,rnd(i+77)*H,Math.sin(t*2+i*2)>.2?0xb6b6db:0x494992);for(let x=0;x<W;x+=3)px(x,Math.round(40-26*Math.sin((x+14)/156*Math.PI)),0x24496d);const x=(t*13)%150-10,y=x=>Math.round(40-26*Math.sin((x+14)/156*Math.PI));for(let k=9;k>0;k--)px(x-k,y(x-k),mix(ICE,0,k/9));disc(Math.round(x),y(x),1,WH);rect(0,43,W,21,0);text('ISS 6:12 PM',3,46,WH);text('6 MIN',126,46,ICE,1,1);text('JUPITER UP 8:15',3,57,SUN,0);text('CLEAR',126,57,GRN,0,1)}},
+{g:'v',n:'Aurora visualizer',d:'Full-screen curtains of light, mountains removed. The DOWN button switches to it.',f(t){const P=[0x000024,0x002449,0x00496d,0x006d6d,0x00b66d,0x49ff92,0x24db92,0x00926d,0x244992,0x6d2492,0x49246d,0x240049];for(let y=0;y<H;y++)for(let x=0;x<W;x++){const v=(auro[y*W+x]*.25+t*1.1)%12,k=v|0;px(x,y,mix(mix(P[k],P[(k+1)%12],v-k),0x000024,(Math.abs(y-31)-10)/38))}}},
+{g:'r',r:1,n:'River right now',d:'Flow, height and water temperature at Grants Pass, with the past week and how it compares to normal for the date.',f(t){text('ROGUE AT GRANTS PASS',64,2,WH,1,.5);const w=text('1,370',3,13,ICE,2);text('CFS',6+w,20,DIM);text('1.3 FT',126,12,WH,1,1);text('45°F',126,21,SUN,1,1);text('51% OF NORMAL',3,31,HOT,0);const c=curve(FLOW,0,127,52,10,1.1,1.4);for(let x=0;x<W;x++){const y=Math.round(c(x));for(let j=y;j<H;j++)px(x,j,j<y+1?WH:((x-Math.floor(t*9)+j*5)%23+23)%23<3&&j%4===1?0x49b6ff:j<y+6?0x0049b6:0x002492)}text('PAST 7 DAYS',126,31,DIM,0,1)}},
+{g:'r',r:1,n:'River outlook',d:'The official river forecast. Solid is measured, dotted is what is coming: a rise on Friday morning.',f(t){text('ROGUE RISING',3,2,WH);if(Math.floor(t*1.5)%2)for(let i=0;i<4;i++)rect(121-i,2+i,1+2*i,1,HOT);rect(120,6,3,3,Math.floor(t*1.5)%2?HOT:0);text('3,150',3,12,HOT,2);text('CFS',60,19,DIM);text('FRI 10 AM',126,16,SUN,1,1);const a=curve(FLOW.slice(-10),0,30,58,28,1,3.3),b=curve(FC,30,97,58,28,1,3.3);for(let x=0;x<W;x++){const y=Math.round(x<30?a(x):b(x));for(let j=y+1;j<59;j++)if(x<30||(x+j)%2)px(x,j,x<30?0x0049b6:0x002449);if(x<30||x%3)px(x,y,x<30?ICE:HOT)}rect(30,30,1,29,0x6d6d6d);text('NOW',30,59,DIM,0,.5);['THU','FRI','SAT','SUN'].forEach((d,i)=>text(d,64+i*18.4,59,DIM,0,.5))}},
+{g:'r',r:1,n:'Down the Rogue',d:'Four gauges from Dodge Bridge to Agness. The river widens with its flow, so you can watch a pulse move downstream.',f(t){text('THE ROGUE',3,2,WH);text('CFS',126,3,DIM,0,1);const c=x=>31+3*Math.sin(x*.092+.3),w=x=>1.5+(x<100?x*.012:1.2+(x-100)*.16);for(let x=0;x<W;x++){const h=w(x);for(let y=Math.round(c(x)-h);y<=Math.round(c(x)+h);y++)px(x,y,((x*3-Math.floor(t*26)+y*17)%41+41)%41<5?ICE:0x006ddb)}[['DODGE',1110,14],['RAYGOLD',1270,46],['GRANTS P',1370,80],['AGNESS',3830,112]].forEach(([n,v,x],i)=>{const y=Math.round(c(x));disc(x,y,1,WH);const u=i%2;text(n,x,u?48:11,DIM,0,.5);text(v,x,u?39:17,SUN,1,.5)});text('APPLEGATE 147',3,57,ICE,0);text('ILLINOIS 1170',126,57,ICE,0,1)}},
+{g:'m',tag:'Real forecast, rough drive times',n:'Where to ride Saturday',d:'Weighs new snow against the drive from home and picks one. Snow is the Thursday and Friday total.',f(t){text('RIDE SATURDAY',3,2,WH);[['SHASTA','8"','1H45',1],['ASHLAND','5"','1H'],['BACHELOR','10"','3H30'],['MEADOWS','14"','5H']].forEach(([n,s,d,k],i)=>{const y=14+i*12+(i?2:0);if(k)rect(0,y-2,W,11,Math.floor(t*1.5)%2?0x006d49:0x00926d);text(n,4,y,k?WH:0xb6b6b6);text(s,82,y,k?WH:ICE,1,1);text(d,124,y,k?WH:DIM,1,1)})}},
+{g:'m',r:1,n:'Rain or snow line',d:'Freezing level against each mountain, base to top. This is 6 AM Thursday, when it climbs above the base at Meadows.',f(t){const Y=f=>Math.round(56-(f-2500)/6800*46);text('FREEZING LEVEL',3,1,WH,0);text('THU 6 AM',126,1,DIM,0,1);[['ASHL',6344,7533,4856],['SHAS',5500,7536,4134],['BACH',5700,9065,5577],['HOOD',4528,7305,5020]].forEach(([n,b,u,f],i)=>{const x=3+i*32,y0=Y(b),y1=Y(u),z=Y(f);for(let y=y1;y<=y0;y++){const h=2+Math.round((y-y1)/(y0-y1)*8);rect(x+13-h,y,h*2+1,1,y>z?HOT:WH)}for(let k=0;k<27;k+=2)px(x+k,z,PINK);text((f/1000).toFixed(1)+'K',x+13,z+3>y0+1?z+3:y0+3,PINK,0,.5);text(n,x+13,59,i===3?HOT:DIM,0,.5)})}},
+{g:'m',r:1,n:'Season snowpack',d:'Water stored in the snow compared with normal for the date, from stations near Ashland, Bachelor and Hood.',f(){text('SNOWPACK',3,2,WH);text('VS NORMAL',126,3,DIM,0,1);[['ASHLAND',41],['BACHELOR',51],['MT HOOD',76]].forEach(([n,v],i)=>{const y=14+i*17;text(n,3,y,DIM,0);rect(3,y+7,100,6,0x24246d);rect(3,y+7,v,6,v<50?HOT:v<70?SUN:ICE);text(v+'%',126,y+6,WH,1,1)});for(let y=20;y<63;y+=2)px(103,y,WH)}},
+{g:'m',n:'Road to the mountain',d:'Conditions and chain rules on the pass you would drive. Oregon’s road service needs a free sign-up key.',f(t){text('SISKIYOU SUMMIT',3,2,WH);text('29°',126,2,ICE,1,1);text('PACKED SNOW',3,13,SUN);text('CARRY CHAINS',3,23,HOT);for(let y=34;y<H;y++){const k=(y-34)/30,m=64+14*Math.sin((1-k)*2.6)*(1-k),h=3+k*34;for(let x=0;x<W;x++)px(x,y,Math.abs(x-m)<h?0x494949:Math.abs(x-m)<h+1.5?WH:0x9292db);if(((1/(k+.18)*5+t*3)%2+2)%2<1)rect(Math.round(m-k*1.5),y,1+Math.round(k*3),1,SUN)}flakes(t,22,WH,H,16)}},
+{g:'o',r:1,n:'Smoke and air',d:'Quiet in winter, essential in August. Color and face change with the reading; today’s is good.',f(t){text('AIR QUALITY',3,2,DIM);text('42',3,13,GRN,4);text('GOOD',3,46,GRN);const c=0x49db6d;disc(100,25,15,c);disc(94,21,2,0);disc(106,21,2,0);if((t%4)<.2)rect(91,18,19,5,c);for(let x=-7;x<=7;x++)rect(100+x,32-Math.round(x*x/14),1,2,0);[0x49db6d,0xffdb00,0xff6d00,0xff2424,0x9224b6,0x6d0024].forEach((k,i)=>rect(3+i*20.4|0,59,19,3,k));rect(3+17,56,2,2,WH)}},
+{g:'o',n:'Wildfire watch',d:'Summer mode: active fires around home by distance and direction, with size and containment.',f(t){const X=31,Y=32;for(const R of[10,20,30])for(let a=0;a<R*6;a++)px(Math.round(X+R*Math.cos(a/R)),Math.round(Y+R*Math.sin(a/R)),0x244949);const q=t*1.2;for(let k=0;k<14;k++)line(X,Y,X+29*Math.cos(q-k*.035),Y+29*Math.sin(q-k*.035),mix(0x006d49,0,k/14));disc(X,Y,1,WH);const o=Math.floor(t*3)%2;disc(47,18,o?3:2,HOT);disc(47,18,1,SUN);disc(17,44,o?1:2,HOT);text('2 FIRES',68,2,WH);text('18 MI NE',68,16,HOT);text('1,240 ACRES',68,26,DIM,0);text('35% HELD',68,33,GRN,0);text('24 MI SW',68,44,HOT);text('60 ACRES',68,54,DIM,0)}},
+{g:'o',r:1,n:'Next sky event',d:'Counts down to meteor showers, eclipses and good dark nights. The Quadrantids peak with almost no moon this time.',f(t){for(let i=0;i<40;i++)px(rnd(i)*W,rnd(i+77)*H,Math.sin(t*2+i*2)>.2?0xb6b6db:0x494992);for(let i=0;i<4;i++){const k=(t*.45+i*.27)%1,x=70+rnd(i+Math.floor(t*.45+i*.27)*7)*58,y=-4+i*5;if(k<.45)for(let j=0;j<13;j++)px(Math.round(x-k*110+j),Math.round(y+k*62-j*.56),mix(WH,0x24246d,j/13))}text('QUADRANTIDS',3,3,WH);text('12',3,15,ICE,4);text('DAYS',54,35,ICE);text('PEAK JAN 3',3,49,SUN);text('DARK MOON',126,51,GRN,0,1)}}
+];
+list.forEach(s=>s.fb=new Uint8ClampedArray(W*H*3));
+const off=document.createElement('canvas');off.width=W;off.height=H;const ox=off.getContext('2d'),im=ox.createImageData(W,H);
+const fit=v=>{const dpr=Math.min(window.devicePixelRatio||1,2),cs=getComputedStyle(v.c.parentElement),w=v.c.parentElement.clientWidth-parseFloat(cs.paddingLeft)*2,n=Math.max(4,Math.ceil(w*dpr/W));if(n===v.n)return;v.n=n;v.c.width=n*W;v.c.height=n*H;v.c.style.width='100%';const m=document.createElement('canvas');m.width=m.height=n;const g=m.getContext('2d');g.fillStyle='#080707';g.fillRect(0,0,n,n);g.globalCompositeOperation='destination-out';g.beginPath();g.arc(n/2,n/2,n*(n<4?.56:.45),0,7);g.fill();v.x=v.c.getContext('2d');v.p=v.x.createPattern(m,'repeat')};
+const blit=(v,s)=>{const d=im.data,b=s.fb;for(let i=0,j=0;i<b.length;i+=3,j+=4){for(let k=0;k<3;k++)d[j+k]=Math.max(20,Math.round(b[i+k]/255*7)/7*255);d[j+3]=255}ox.putImageData(im,0,0);const x=v.x,w=v.c.width,h=v.c.height;x.globalAlpha=1;x.imageSmoothingEnabled=false;x.drawImage(off,0,0,w,h);x.fillStyle=v.p;x.fillRect(0,0,w,h);x.globalAlpha=.16;x.imageSmoothingEnabled=true;x.drawImage(off,0,0,w,h)};
+const tag=s=>s.g==='v'?'':s.tag?s.tag:s.r?'Real data, Dec 22':'Sample numbers';
+const main={c:$('main')},views=[];
+for(const g of document.querySelectorAll('[data-g]')){g.innerHTML=list.map((s,i)=>s.g===g.dataset.g||s.g==='v'&&g.dataset.g==='a'?`<button data-i="${i}" aria-label="Show ${s.n} on the panel"><span class="led"><canvas></canvas></span><h3>${s.n}</h3><span class="d">${s.d}</span><span class="tag">${tag(s)}</span></button>`:'').join('')}
+const io=new IntersectionObserver(es=>es.forEach(e=>{const v=views.find(v=>v.c===e.target);if(v)v.on=e.isIntersecting}),{rootMargin:'80px'});
+document.querySelectorAll('[data-i]').forEach(b=>{const v={c:b.querySelector('canvas'),s:list[+b.dataset.i],b,on:true};views.push(v);io.observe(v.c);b.onclick=()=>{setAuto(false);show(+b.dataset.i);$('case').scrollIntoView({block:'center',behavior:still.matches?'auto':'smooth'})}});
+const still=matchMedia('(prefers-reduced-motion: reduce)');
+let cur=0,auto=!still.matches,since=performance.now(),lastInfo=0;
+const setAuto=a=>{auto=a;since=performance.now();$('auto').setAttribute('aria-pressed',a)};
+const show=i=>{cur=i;since=performance.now();const s=list[i];if(s.g!=='v')lastInfo=i;$('nm').textContent=s.n;$('ds').textContent=s.d+(tag(s)?' '+tag(s)+'.':'');$('viz').setAttribute('aria-pressed',s.g==='v');$('main').setAttribute('aria-label','Simulated LED panel showing '+s.n);views.forEach(v=>v.b.setAttribute('aria-current',v.s===s));dirty=true};
+const step=()=>{const g=list[cur].g==='v',set=list.map((s,i)=>i).filter(i=>(list[i].g==='v')===g);show(g?lastInfo:set[(set.indexOf(cur)+1)%set.length])};
+$('next').onclick=step;$('viz').onclick=()=>show(list[cur].g==='v'?lastInfo:list.findIndex(s=>s.g==='v'));$('auto').onclick=()=>setAuto(!auto);
+let dirty=true,last=0;const all=[main,...views];
+const size=()=>{all.forEach(fit);dirty=true};const ro=new ResizeObserver(size);ro.observe(document.body);size();setAuto(auto);show(list.findIndex(s=>s.g==='r'));
+
+const tick=ms=>{requestAnimationFrame(tick);if(ms-last<48)return;if(still.matches&&!dirty)return;last=ms;dirty=false;if(auto&&ms-since>7000)step();const t=still.matches?4:ms/1000,done=new Set(),draw=s=>{if(done.has(s))return;done.add(s);fb=s.fb;fb.fill(0);s.f(t)};draw(list[cur]);blit(main,list[cur]);for(const v of views)if(v.on||still.matches){draw(v.s);blit(v,v.s)}};
+requestAnimationFrame(tick);
+}
+</script></body></html>

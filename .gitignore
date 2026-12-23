@@ -1,0 +1,7 @@
+# Wi-Fi details, API keys and home location. Never commit.
+settings.toml
+secrets.py
+.env
+
+.DS_Store
+__pycache__/

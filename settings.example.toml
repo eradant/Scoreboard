@@ -1,0 +1,8 @@
+# Copy to settings.toml on the board and fill in. settings.toml is never committed.
+CIRCUITPY_WIFI_SSID = ""
+CIRCUITPY_WIFI_PASSWORD = ""
+# Forecast location. Two decimals is plenty.
+HOME_LAT = ""
+HOME_LON = ""
+# Free key from Oregon TripCheck. Leave blank to hide the road screen.
+TRIPCHECK_KEY = ""
