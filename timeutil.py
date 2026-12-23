@@ -1,0 +1,153 @@
+"""Dates, US Pacific time, sun and moon. Runs on CircuitPython and the Mac.
+
+CircuitPython floats are single precision, so epochs and day counts stay
+integers. Floats only ever hold angles and offsets of less than a day or so.
+"""
+
+import math
+
+DAY = 86400
+_J2000_DAYS = 10957  # 2000-01-01, counted from 1970-01-01
+_PST = -8 * 3600
+_PDT = -7 * 3600
+_SATURDAY = 5  # Monday is 0
+_MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+_NEW_MOON = 1768733044  # mean new moon of 2026-01-18
+_SYNODIC_SECONDS = 2551443  # mean time from one new moon to the next
+
+
+def _days_from_civil(year, month, day):
+    """Days since 1970-01-01."""
+    if month <= 2:
+        year -= 1
+    era = year // 400
+    year_of_era = year - era * 400
+    day_of_year = (153 * ((month + 9) % 12) + 2) // 5 + day - 1
+    day_of_era = (year_of_era * 365 + year_of_era // 4
+                  - year_of_era // 100 + day_of_year)
+    return era * 146097 + day_of_era - 719468
+
+
+def _civil_from_days(days):
+    days += 719468
+    era = days // 146097
+    day_of_era = days - era * 146097
+    year_of_era = (day_of_era - day_of_era // 1460 + day_of_era // 36524
+                   - day_of_era // 146096) // 365
+    day_of_year = day_of_era - (365 * year_of_era + year_of_era // 4
+                                - year_of_era // 100)
+    shifted_month = (5 * day_of_year + 2) // 153  # March is 0
+    day = day_of_year - (153 * shifted_month + 2) // 5 + 1
+    month = (shifted_month + 2) % 12 + 1
+    year = year_of_era + era * 400 + (1 if month <= 2 else 0)
+    return year, month, day
+
+
+def _weekday(days):
+    return (days + 3) % 7  # 1970-01-01 was a Thursday
+
+
+def _epoch(year, month, day, hour=0, minute=0, second=0):
+    return (_days_from_civil(year, month, day) * DAY
+            + hour * 3600 + minute * 60 + second)
+
+
+def parse_iso(s):
+    """UTC epoch from "2026-12-23T01:20[:00[.000]][Z|+00:00]"."""
+    second = 0
+    rest = s[16:]
+    if rest.startswith(":"):
+        second = int(rest[1:3])
+        rest = rest[3:]
+    if rest.startswith("."):
+        rest = rest[1:].lstrip("0123456789")
+    offset = 0
+    if rest and rest != "Z":
+        offset = int(rest[1:3]) * 3600 + int(rest[-2:]) * 60
+        if rest[0] == "-":
+            offset = -offset
+    return _epoch(int(s[0:4]), int(s[5:7]), int(s[8:10]),
+                  int(s[11:13]), int(s[14:16]), second) - offset
+
+
+def parse_http_date(s):
+    """UTC epoch from an HTTP Date header, "Wed, 23 Dec 2026 01:20:07 GMT"."""
+    _, day, month_name, year, clock, _ = s.split()
+    hour, minute, second = clock.split(":")
+    return _epoch(int(year), _MONTHS.find(month_name) // 3 + 1, int(day),
+                  int(hour), int(minute), int(second))
+
+
+def _nth_sunday(year, month, n):
+    first = _days_from_civil(year, month, 1)
+    return first + (6 - _weekday(first)) % 7 + 7 * (n - 1)
+
+
+def _pacific_offset(epoch):
+    year = _civil_from_days(epoch // DAY)[0]
+    # 2 AM standard time on the second Sunday of March is 10:00 UTC, and
+    # 2 AM daylight time on the first Sunday of November is 09:00 UTC.
+    starts = _nth_sunday(year, 3, 2) * DAY + 10 * 3600
+    ends = _nth_sunday(year, 11, 1) * DAY + 9 * 3600
+    return _PDT if starts <= epoch < ends else _PST
+
+
+def _local_days(epoch):
+    return (epoch + _pacific_offset(epoch)) // DAY
+
+
+def local(epoch):
+    """(year, month, day, hour, minute, weekday) in US Pacific time."""
+    days, seconds = divmod(epoch + _pacific_offset(epoch), DAY)
+    year, month, day = _civil_from_days(days)
+    return (year, month, day, seconds // 3600, seconds % 3600 // 60,
+            _weekday(days))
+
+
+def next_saturday(epoch):
+    """(year, month, day) of the coming Saturday, today included."""
+    today = _local_days(epoch)
+    return _civil_from_days(today + (_SATURDAY - _weekday(today)) % 7)
+
+
+def days_until(epoch, month, day):
+    """Days from today to the next month/day; 0 when it is today."""
+    today = _local_days(epoch)
+    year = _civil_from_days(today)[0]
+    target = _days_from_civil(year, month, day)
+    if target < today:
+        target = _days_from_civil(year + 1, month, day)
+    return target - today
+
+
+def sun(year, month, day, lat, lon):
+    """(rise_epoch, set_epoch) for that date; east longitude is positive."""
+    days = _days_from_civil(year, month, day)
+    n = days - _J2000_DAYS
+    lon_days = -lon / 360  # how far local noon trails Greenwich noon
+
+    # Mean anomaly in units of 1e-8 degree, reduced while still an integer.
+    anomaly = (35752910000 + 98560028 * n) % 36000000000
+    m = math.radians(anomaly / 100000000 + 0.98560028 * lon_days)
+    center = (1.9148 * math.sin(m) + 0.02 * math.sin(2 * m)
+              + 0.0003 * math.sin(3 * m))
+    ecliptic = m + math.radians(center + 282.9372)
+
+    sin_dec = math.sin(ecliptic) * math.sin(math.radians(23.4397))
+    cos_dec = math.sqrt(1 - sin_dec * sin_dec)
+    phi = math.radians(lat)
+    cos_hour = ((math.sin(math.radians(-0.833)) - math.sin(phi) * sin_dec)
+                / (math.cos(phi) * cos_dec))
+    half_day = int(math.acos(cos_hour) / (2 * math.pi) * DAY)
+
+    transit = lon_days + 0.0053 * math.sin(m) - 0.0069 * math.sin(2 * ecliptic)
+    noon = days * DAY + DAY // 2 + int(transit * DAY)
+    return noon - half_day, noon + half_day
+
+
+def moon(epoch):
+    """(percent_lit, waxing), from the mean lunar month."""
+    age = (epoch - _NEW_MOON) % _SYNODIC_SECONDS
+    lit = (1 - math.cos(2 * math.pi * (age / _SYNODIC_SECONDS))) * 50
+    return int(lit + 0.5), age * 2 < _SYNODIC_SECONDS
