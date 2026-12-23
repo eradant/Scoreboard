@@ -1,0 +1,68 @@
+"""Places, screen order, seasons and thresholds. Runs on the board and the Mac.
+
+CircuitPython dicts do not keep their order, so anything ordered is a tuple.
+"""
+
+# Mountains, in the order the forecast requests list them.
+MOUNTAIN_KEYS = ("ashland", "shasta", "bachelor", "meadows")
+# "elevation" is the forecast height in meters; "snotel" is the snow station.
+MOUNTAINS = {
+    "ashland": {"name": "MT ASHLAND", "short": "ASHLAND",
+                "lat": 42.08, "lon": -122.72, "elevation": 2010,
+                "base_ft": 6344, "top_ft": 7533, "drive_h": 1,
+                "snotel": "341:OR:SNTL"},
+    "shasta": {"name": "MT SHASTA", "short": "SHASTA",
+               "lat": 41.32, "lon": -122.20, "elevation": 2100,
+               "base_ft": 5500, "top_ft": 7536, "drive_h": 1.75,
+               "snotel": None},  # Sand Flat, from CDEC instead
+    "bachelor": {"name": "MT BACHELOR", "short": "BACHELOR",
+                 "lat": 43.99, "lon": -121.68, "elevation": 2300,
+                 "base_ft": 5700, "top_ft": 9065, "drive_h": 3.5,
+                 "snotel": "815:OR:SNTL"},
+    "meadows": {"name": "HOOD MEADOWS", "short": "MEADOWS",
+                "lat": 45.33, "lon": -121.66, "elevation": 2000,
+                "base_ft": 4528, "top_ft": 7305, "drive_h": 5,
+                "snotel": "651:OR:SNTL"},
+}
+
+# USGS Rogue River gauges.
+GAUGES = ("14339000", "14359000", "14361500",
+          "14372300", "14366000", "14377100")
+GRANTS_PASS = "14361500"
+
+FIRE_RADIUS_MILES = 75
+
+# Screens, by module name.
+SCREEN_SECONDS = 10
+EVERY_LOOP = ("right_now", "snow_report", "mountains", "river_now", "clock")
+TAKE_TURNS = ("five_day", "next_24", "best_time", "ride_saturday",
+              "freezing_level", "river_outlook", "smoke", "sun_moon",
+              "night_sky", "sky_event", "down_the_rogue", "snowpack", "road",
+              "wildfire")
+TURNS_PER_LOOP = 3
+
+# Seasons. Screens in neither list run all year.
+SNOW_MONTHS = (11, 12, 1, 2, 3, 4)
+SNOW_SCREENS = ("snow_report", "mountains", "five_day", "ride_saturday",
+                "freezing_level", "snowpack", "road")
+FIRE_MONTHS = (6, 7, 8, 9, 10)
+FIRE_SCREENS = ("wildfire",)
+FIRE_EVERY_LOOP = ("smoke",)  # in fire months, shown every loop
+# Outside the snow months these take over the snow screens' every-loop places.
+OFF_SEASON_SWAP = {"snow_report": "river_outlook", "mountains": "best_time"}
+
+# Store: when data gets the amber dot, and when it is too old to show.
+STALE_REFRESHES = 3
+EXPIRE_SECONDS = 12 * 3600
+
+# Alerts.
+ALERT_SECONDS = 20
+ALERT_EVERY_SECONDS = 5 * 60
+POWDER_INCHES = 10  # or more in 24 hours, at any mountain
+SMOKE_AQI = 100  # above this
+RIVER_RISE_FACTOR = 2  # forecast at least this many times the current flow
+RIVER_RISE_SECONDS = 48 * 3600
+RIVER_ACTION_FT = 18  # or forecast to reach this stage at Grants Pass
+
+# Set True if downloads prove slow on the board.
+FETCH_ONLY_ON_STILL = False

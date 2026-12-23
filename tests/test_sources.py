@@ -1,0 +1,365 @@
+import json
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(ROOT)
+
+import config
+import timeutil
+from sources import (air, fires, freezing, home, mountains, passes,
+                     recent_snow, river, river_forecast, river_week, shasta,
+                     snotel)
+
+SETTINGS = {"HOME_LAT": "42.43", "HOME_LON": "-123.32"}
+NOW = timeutil.parse_iso("2026-12-23T01:30:00Z")  # Dec 22, 17:30 Pacific
+PACIFIC_OFFSET = 8 * 3600
+FIXTURES = {
+    home: "home", mountains: "mtn", recent_snow: "recent_snow",
+    freezing: "freezing", river: "usgs", river_week: "week",
+    river_forecast: "fc", snotel: "sno", shasta: "shasta", air: "aqi",
+    fires: "fire", passes: "iss",
+}
+REFRESH = {
+    home: 900, mountains: 3600, recent_snow: 3600, freezing: 3600, river: 900,
+    river_week: 21600, river_forecast: 3600, snotel: 21600, shasta: 21600,
+    air: 1800, fires: 1800, passes: 21600,
+}
+
+
+def fixture(source):
+    path = os.path.join(ROOT, "tests", "fixtures", FIXTURES[source] + ".json")
+    with open(path) as f:
+        return json.load(f)
+
+
+def parse(source, doc=None):
+    return source.parse(fixture(source) if doc is None else doc, SETTINGS)
+
+
+def pacific(text):
+    return timeutil.parse_iso(text) + PACIFIC_OFFSET
+
+
+class EverySourceTests(unittest.TestCase):
+    def test_name_and_refresh(self):
+        for source in FIXTURES:
+            self.assertEqual(source.NAME, source.__name__.split(".")[-1])
+            self.assertEqual(source.REFRESH_S, REFRESH[source], source.NAME)
+
+    def test_unusable_replies_raise(self):
+        bad = (
+            {}, [], "<!DOCTYPE html><html><body>Error</body></html>", None,
+            {"error": {"code": 400, "message": "Invalid query"}},
+            {"error": True, "reason": "Daily API request limit exceeded"},
+            {"features": "x", "data": "x", "current": "x", "passes": "x"},
+            [None, None, None, None],
+        )
+        for source in FIXTURES:
+            for doc in bad:
+                with self.subTest(source=source.NAME, doc=doc):
+                    with self.assertRaises(ValueError):
+                        source.parse(doc, SETTINGS)
+
+
+class UrlTests(unittest.TestCase):
+    def test_home(self):
+        url = home.url(SETTINGS, NOW)
+        self.assertIn("latitude=42.43&longitude=-123.32&current=temperature_2m,", url)
+        self.assertIn("&forecast_hours=24&", url)
+        self.assertIn("&temperature_unit=fahrenheit&wind_speed_unit=mph", url)
+
+    def test_mountain_sources_ask_for_all_four_in_order(self):
+        places = ("latitude=42.08,41.32,43.99,45.33"
+                  "&longitude=-122.72,-122.20,-121.68,-121.66"
+                  "&elevation=2010,2100,2300,2000&")
+        for source in (mountains, recent_snow, freezing):
+            self.assertIn(places, source.url(SETTINGS, NOW))
+
+    def test_dated_urls_cover_the_last_four_days(self):
+        self.assertIn("&beginDate=2026-12-19&endDate=2026-12-22&",
+                      snotel.url(SETTINGS, NOW))
+        self.assertIn("stationTriplets=341:OR:SNTL,815:OR:SNTL,651:OR:SNTL&",
+                      snotel.url(SETTINGS, NOW))
+        self.assertTrue(shasta.url(SETTINGS, NOW).endswith(
+            "&Start=2026-12-19&End=2026-12-22"))
+
+    def test_river_asks_for_every_gauge(self):
+        ids = ",".join("USGS-" + g for g in config.GAUGES)
+        self.assertIn("monitoring_location_id=" + ids + "&", river.url(SETTINGS, NOW))
+
+    def test_home_location_goes_into_urls(self):
+        self.assertTrue(air.url(SETTINGS, NOW).endswith(
+            "latitude=42.43&longitude=-123.32&current=us_aqi"))
+        self.assertIn("geometry=-123.32,42.43&", fires.url(SETTINGS, NOW))
+        self.assertIn("/25544/42.43/-123.32.json?", passes.url(SETTINGS, NOW))
+
+
+class HomeTests(unittest.TestCase):
+    def test_current_and_today(self):
+        data = parse(home)
+        self.assertEqual(
+            [data[k] for k in ("temp", "feels", "code", "wind_mph",
+                               "wind_dir", "cloud")],
+            [41.0, 36.7, 0, 1.1, 333, 7])
+        daily = fixture(home)["daily"]
+        self.assertEqual(data["hi"], daily["temperature_2m_max"][0])
+        self.assertEqual(data["lo"], daily["temperature_2m_min"][0])
+
+    def test_hours_are_utc_epochs(self):
+        hours = parse(home)["hours"]
+        self.assertEqual(len(hours), 24)
+        self.assertEqual(hours[0][0], pacific("2026-12-22T17:00"))
+        hourly = fixture(home)["hourly"]
+        self.assertEqual(hours[0][1:], tuple(hourly[k][0] for k in (
+            "temperature_2m", "snowfall", "precipitation", "wind_speed_10m",
+            "cloud_cover")))
+
+    def test_null_hour_is_skipped(self):
+        doc = fixture(home)
+        doc["hourly"]["snowfall"][1] = None
+        hours = parse(home, doc)["hours"]
+        self.assertEqual(len(hours), 23)
+        self.assertEqual(hours[1][0], pacific("2026-12-22T19:00"))
+
+
+class MountainTests(unittest.TestCase):
+    def test_days_for_each_mountain(self):
+        data = parse(mountains)
+        self.assertEqual(sorted(data), sorted(config.MOUNTAIN_KEYS))
+        self.assertEqual(data["ashland"][0], (2026, 12, 21, 2.37, 18.0, 15.0, 75))
+        self.assertEqual(data["shasta"][3][:4], (2026, 12, 24, 5.312))
+
+    def test_null_day_is_skipped(self):
+        doc = fixture(mountains)
+        doc[0]["daily"]["temperature_2m_max"][1] = None
+        data = parse(mountains, doc)
+        self.assertEqual([row[2] for row in data["ashland"][:2]], [21, 23])
+        self.assertEqual(len(data["ashland"]), len(data["shasta"]) - 1)
+
+    def test_short_list_raises_rather_than_shifting_mountains(self):
+        for source in (mountains, recent_snow, freezing):
+            with self.assertRaises(ValueError):
+                parse(source, fixture(source)[1:])
+
+
+class RecentSnowTests(unittest.TestCase):
+    def test_sum_of_last_24_hours(self):
+        data = parse(recent_snow)
+        for key, reply in zip(config.MOUNTAIN_KEYS, fixture(recent_snow)):
+            self.assertAlmostEqual(data[key], sum(reply["hourly"]["snowfall"]))
+        self.assertGreater(data["meadows"], 1)
+
+    def test_older_hours_are_left_out(self):
+        doc = fixture(recent_snow)
+        for reply in doc:
+            reply["hourly"]["time"].insert(0, "2026-12-21T16:00")
+            reply["hourly"]["snowfall"].insert(0, 99.0)
+        self.assertEqual(parse(recent_snow, doc), parse(recent_snow))
+
+    def test_nulls_are_skipped(self):
+        doc = fixture(recent_snow)
+        doc[0]["hourly"]["snowfall"] = [1.0, None, 2.0] + [None] * 21
+        doc[1]["hourly"]["snowfall"] = [None] * 24
+        data = parse(recent_snow, doc)
+        self.assertEqual(data["ashland"], 3.0)
+        self.assertNotIn("shasta", data)
+
+
+class FreezingTests(unittest.TestCase):
+    def test_six_hourly_feet(self):
+        rows = parse(freezing)["ashland"]
+        self.assertEqual(len(rows), 32)
+        self.assertEqual(rows[0], (pacific("2026-12-22T00:00"), 2001.312))
+        self.assertEqual(rows[1][0] - rows[0][0], 6 * 3600)
+
+    def test_null_is_skipped(self):
+        doc = fixture(freezing)
+        doc[0]["hourly"]["freezing_level_height"][1] = None
+        rows = parse(freezing, doc)["ashland"]
+        self.assertEqual(len(rows), 31)
+        self.assertEqual(rows[1][0], pacific("2026-12-22T12:00"))
+
+
+def reading(doc, gauge, code):
+    for feature in doc["features"]:
+        p = feature["properties"]
+        if p["monitoring_location_id"] == "USGS-" + gauge and p["parameter_code"] == code:
+            return p
+    raise KeyError((gauge, code))
+
+
+class RiverTests(unittest.TestCase):
+    def test_grants_pass_and_all_gauges(self):
+        data = parse(river)
+        self.assertEqual(sorted(data), sorted(config.GAUGES))
+        grants_pass = data["14361500"]
+        self.assertEqual(grants_pass["cfs"], 1370)
+        self.assertEqual(grants_pass["ft"], 1.29)
+        self.assertAlmostEqual(grants_pass["temp_f"], 44.6)  # 7.0 C
+
+    def test_null_and_sentinel_values_are_none(self):
+        doc = fixture(river)
+        reading(doc, "14361500", "00060")["value"] = None
+        reading(doc, "14361500", "00010")["value"] = "-999999"
+        self.assertEqual(parse(river, doc)["14361500"],
+                         {"cfs": None, "ft": 1.29, "temp_f": None})
+
+    def test_missing_gauge_is_all_none(self):
+        doc = fixture(river)
+        doc["features"] = [
+            f for f in doc["features"]
+            if f["properties"]["monitoring_location_id"] != "USGS-14339000"]
+        data = parse(river, doc)
+        self.assertEqual(data["14339000"], {"cfs": None, "ft": None, "temp_f": None})
+        self.assertEqual(data["14361500"]["cfs"], 1370)
+
+    def test_reading_over_12_hours_behind_the_others_is_dropped(self):
+        doc = fixture(river)
+        reading(doc, "14361500", "00060")["time"] = "2026-12-22T01:00:00+00:00"
+        data = parse(river, doc)
+        self.assertIsNone(data["14361500"]["cfs"])
+        self.assertEqual(data["14361500"]["ft"], 1.29)
+
+
+class RiverWeekTests(unittest.TestCase):
+    def test_sorted_by_date(self):
+        days = parse(river_week)
+        self.assertEqual([d[2] for d in days], [15, 16, 17, 18, 19, 20, 21])
+        self.assertEqual(days[0], (2026, 12, 15, 1150))
+        self.assertEqual(days[-1], (2026, 12, 21, 1330))
+
+    def test_null_day_is_skipped(self):
+        doc = fixture(river_week)
+        doc["features"][0]["properties"]["value"] = None  # Dec 16
+        self.assertEqual([d[2] for d in parse(river_week, doc)],
+                         [15, 17, 18, 19, 20, 21])
+
+
+class RiverForecastTests(unittest.TestCase):
+    def test_peak(self):
+        rows = parse(river_forecast)
+        self.assertEqual(len(rows), 39)
+        peak = max(rows, key=lambda row: row[2])
+        self.assertEqual(peak, (timeutil.parse_iso("2026-12-25T18:00Z"), 2.95, 3150))
+
+    def test_null_and_sentinel_points_are_skipped(self):
+        doc = fixture(river_forecast)
+        doc["data"][0]["primary"] = None
+        doc["data"][1]["secondary"] = -999
+        rows = parse(river_forecast, doc)
+        self.assertEqual(len(rows), 37)
+        self.assertEqual(rows[0][0], timeutil.parse_iso("2026-12-23T12:00Z"))
+
+
+class SnotelTests(unittest.TestCase):
+    def test_latest_values(self):
+        data = parse(snotel)
+        self.assertEqual(sorted(data), ["ashland", "bachelor", "meadows"])
+        self.assertEqual(data["meadows"], {"depth": 68, "swe": 13.0, "median": 17.0})
+        self.assertEqual(data["ashland"], {"depth": 12, "swe": 2.8, "median": 6.9})
+
+    def test_null_latest_value_falls_back_a_day(self):
+        doc = fixture(snotel)
+        depth, water = doc[2]["data"]
+        depth["values"][-1]["value"] = None
+        water["values"][-1]["value"] = None
+        self.assertEqual(parse(snotel, doc)["meadows"],
+                         {"depth": 58, "swe": 11.1, "median": 16.6})
+
+    def test_missing_station_is_all_none(self):
+        data = parse(snotel, fixture(snotel)[1:])
+        self.assertEqual(data["ashland"],
+                         {"depth": None, "swe": None, "median": None})
+        self.assertEqual(data["meadows"]["depth"], 68)
+
+
+class ShastaTests(unittest.TestCase):
+    def test_latest_depth_not_water_content(self):
+        self.assertEqual(parse(shasta), {"depth": 27})
+
+    def test_missing_markers_are_skipped(self):
+        doc = [row for row in fixture(shasta) if row["SENSOR_NUM"] == 18]
+        doc[-1]["value"] = -9999
+        doc[-2]["value"] = None
+        self.assertEqual(parse(shasta, doc), {"depth": 21})
+        for row in doc:
+            row["value"] = -9999
+        with self.assertRaises(ValueError):
+            parse(shasta, doc)
+
+
+class AirTests(unittest.TestCase):
+    def test_aqi(self):
+        aqi = parse(air)["aqi"]
+        self.assertIsInstance(aqi, int)
+        self.assertEqual(aqi, 42)
+
+    def test_null_raises(self):
+        with self.assertRaises(ValueError):
+            parse(air, {"current": {"us_aqi": None}})
+
+
+def fire(name, acres, held, lat, lon):
+    return {"attributes": {"IncidentName": name, "IncidentSize": acres,
+                           "PercentContained": held},
+            "geometry": {"x": lon, "y": lat}}
+
+
+class FireTests(unittest.TestCase):
+    def test_contained_and_tiny_fires_are_dropped(self):
+        data = parse(fires)
+        self.assertEqual([f["name"] for f in data], ["SHASTA"])
+        shasta_fire = data[0]
+        self.assertEqual(shasta_fire["acres"], 1.62)
+        self.assertIsNone(shasta_fire["held"])
+        self.assertEqual(shasta_fire["miles"], 65)
+        self.assertEqual(shasta_fire["bearing"], "SE")
+        self.assertIsInstance(shasta_fire["miles"], int)
+
+    def test_nearest_first_with_compass_bearing(self):
+        data = parse(fires, {"features": [
+            fire("FAR EAST", 500, 10, 42.43, -122.32),
+            fire("NEAR NORTH", None, None, 42.53, -123.32),
+            None,
+            {"attributes": {"IncidentName": "NO PLACE"}, "geometry": None},
+        ]})
+        self.assertEqual(
+            [(f["name"], f["miles"], f["bearing"], f["acres"], f["held"])
+             for f in data],
+            [("NEAR NORTH", 7, "N", None, None),
+             ("FAR EAST", 51, "E", 500, 10)])
+
+    def test_no_fires_is_valid(self):
+        self.assertEqual(parse(fires, {"features": []}), [])
+
+
+class PassTests(unittest.TestCase):
+    def test_passes(self):
+        data = parse(passes)
+        self.assertEqual(len(data), len(fixture(passes)["passes"]))
+        self.assertEqual(
+            data[0], (timeutil.parse_iso("2026-12-23T10:52:41Z"), 11, 66))
+
+    def test_null_pass_field_is_skipped(self):
+        doc = fixture(passes)
+        doc["passes"][0]["max_elevation"] = None
+        doc["passes"][1]["end"] = None
+        self.assertEqual(len(parse(passes, doc)), len(doc["passes"]) - 2)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_mountains(self):
+        rows = [(m["elevation"], m["base_ft"], m["top_ft"], m["drive_h"])
+                for m in (config.MOUNTAINS[k] for k in config.MOUNTAIN_KEYS)]
+        self.assertEqual(config.MOUNTAIN_KEYS,
+                         ("ashland", "shasta", "bachelor", "meadows"))
+        self.assertEqual(rows, [(2010, 6344, 7533, 1), (2100, 5500, 7536, 1.75),
+                                (2300, 5700, 9065, 3.5), (2000, 4528, 7305, 5)])
+        self.assertEqual(config.GAUGES, ("14339000", "14359000", "14361500",
+                                         "14372300", "14366000", "14377100"))
+
+
+if __name__ == "__main__":
+    unittest.main()
