@@ -10,13 +10,19 @@ REFRESH_S = 30 * 60
 
 _MILES_PER_DEGREE = 69.09
 _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+# Wildfires that are not fully contained and not known to be under an acre.
+# Filtered by the server so that others cannot use up the few records asked for.
+_WHERE = ("IncidentTypeCategory%3D%27WF%27"
+          "%20AND%20%28PercentContained%20IS%20NULL"
+          "%20OR%20PercentContained%3C100%29"
+          "%20AND%20%28IncidentSize%20IS%20NULL%20OR%20IncidentSize%3E%3D1%29")
 
 
 def url(settings, now):
     return ("https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/"
             "WFIGS_Incident_Locations_Current/FeatureServer/0/query"
-            "?where=IncidentTypeCategory%3D%27WF%27"
-            "&geometry=" + settings["HOME_LON"] + "," + settings["HOME_LAT"]
+            "?where=" + _WHERE
+            + "&geometry=" + settings["HOME_LON"] + "," + settings["HOME_LAT"]
             + "&geometryType=esriGeometryPoint&inSR=4326&outSR=4326"
               "&spatialRel=esriSpatialRelIntersects"
               "&distance=" + str(config.FIRE_RADIUS_MILES)

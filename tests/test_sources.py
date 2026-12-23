@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import unittest
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(ROOT)
@@ -94,6 +95,17 @@ class UrlTests(unittest.TestCase):
             "latitude=42.43&longitude=-123.32&current=us_aqi"))
         self.assertIn("geometry=-123.32,42.43&", fires.url(SETTINGS, NOW))
         self.assertIn("/25544/42.43/-123.32.json?", passes.url(SETTINGS, NOW))
+
+
+class FireUrlTests(unittest.TestCase):
+    def test_server_leaves_out_contained_and_tiny_fires(self):
+        query = urllib.parse.parse_qs(
+            urllib.parse.urlsplit(fires.url(SETTINGS, NOW)).query)
+        self.assertEqual(query["where"], [
+            "IncidentTypeCategory='WF'"
+            " AND (PercentContained IS NULL OR PercentContained<100)"
+            " AND (IncidentSize IS NULL OR IncidentSize>=1)"])
+        self.assertNotIn(" ", fires.url(SETTINGS, NOW))
 
 
 class HomeTests(unittest.TestCase):
@@ -350,6 +362,12 @@ class PassTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
+    def test_snow_season_screens(self):
+        self.assertNotIn("five_day", config.SNOW_SCREENS)
+        self.assertEqual(config.SNOW_SCREENS, (
+            "snow_report", "mountains", "ride_saturday", "freezing_level",
+            "snowpack", "road"))
+
     def test_mountains(self):
         rows = [(m["elevation"], m["base_ft"], m["top_ft"], m["drive_h"])
                 for m in (config.MOUNTAINS[k] for k in config.MOUNTAIN_KEYS)]

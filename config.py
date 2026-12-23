@@ -43,8 +43,8 @@ TURNS_PER_LOOP = 3
 
 # Seasons. Screens in neither list run all year.
 SNOW_MONTHS = (11, 12, 1, 2, 3, 4)
-SNOW_SCREENS = ("snow_report", "mountains", "five_day", "ride_saturday",
-                "freezing_level", "snowpack", "road")
+SNOW_SCREENS = ("snow_report", "mountains", "ride_saturday", "freezing_level",
+                "snowpack", "road")
 FIRE_MONTHS = (6, 7, 8, 9, 10)
 FIRE_SCREENS = ("wildfire",)
 FIRE_EVERY_LOOP = ("smoke",)  # in fire months, shown every loop
