@@ -219,15 +219,20 @@ class RideSaturdayTests(unittest.TestCase):
 
     def test_the_pick_is_banded(self):
         s = drawn(ride_saturday, fixture_store())
-        self.assertIn(0x00926D, colors(s, 0, 12, 128, 23))
-        self.assertNotIn(0x00926D, colors(s, 0, 23, 128, 64))
+        self.assertIn(ride_saturday._BAND, colors(s, 0, 12, 128, 23))
+        self.assertNotIn(ride_saturday._BAND, colors(s, 0, 23, 128, 64))
+
+    def test_the_band_is_too_dim_to_wash_out_white(self):
+        band = ride_saturday._BAND
+        for channel in (band >> 16, band >> 8 & 255, band & 255):
+            self.assertLessEqual(channel, 0x24)
 
     def test_no_pick_and_dashes_without_a_forecast(self):
         store = fixture_store()
         store.put("mountains", {}, NOW)
         s = drawn(ride_saturday, store)
         self.assertEqual(strings(s).count("--"), 4)
-        self.assertNotIn(0x00926D, lit(s).values())
+        self.assertNotIn(ride_saturday._BAND, lit(s).values())
 
 
 class FreezingLevelTests(unittest.TestCase):

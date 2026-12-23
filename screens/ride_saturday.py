@@ -10,7 +10,7 @@ NEEDS = ("mountains",)
 USES = ("freezing",)
 STILL = True
 
-_BAND = 0x00926D
+_BAND = 0x002400  # the dimmest green: anything brighter washes out the white
 _OTHER = 0xB6B6B6
 
 
