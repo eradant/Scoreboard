@@ -76,6 +76,9 @@ def fixture_store(now=NOW):
         with open(os.path.join(ROOT, "tests", "fixtures", name + ".json")) as f:
             doc = json.load(f)
         store.put(source.NAME, source.parse(doc, store.settings), now)
+    # The saved readings are from ten minutes after NOW.
+    for gauge in store.get("river").values():
+        gauge["at"] = min(gauge["at"], NOW)
     return store
 
 

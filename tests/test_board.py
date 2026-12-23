@@ -143,12 +143,13 @@ class Board:
             def __init__(self, pool, ssl_context):
                 pass
 
-            def get(self, url, *, headers, timeout):
+            def get(self, url, *, headers, timeout, allow_redirects):
                 expected = {"User-Agent": "curl/8.7.1"}
                 if "tripcheck" in url:  # the only request that carries a key
                     expected["Ocp-Apim-Subscription-Key"] = "test-key"
                 assert headers == expected
                 assert timeout == 15
+                assert allow_redirects == ("tripcheck" not in url)
                 board.requests.append(url)
                 return Response(url)
 

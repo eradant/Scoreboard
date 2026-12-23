@@ -86,6 +86,12 @@ class SharedTests(unittest.TestCase):
         self.assertIsNone(
             rivers.reading(store, config.GRANTS_PASS, NOW)["cfs"])
 
+    def test_a_gauge_with_a_time_in_the_future_is_missing(self):
+        for ahead, cfs in ((300, 1500), (301, None)):
+            store = river_store(cfs=1500, at=NOW + ahead)
+            self.assertEqual(
+                rivers.reading(store, config.GRANTS_PASS, NOW)["cfs"], cfs)
+
     def test_past_days_are_matched_by_date(self):
         store = fixture_store()
         self.assertEqual(

@@ -147,10 +147,11 @@ class Rotation:
         for name in self._config.ALERT_SCREENS:
             screen = self._screens.get(name)
             last = self._alerted.get(name)
+            since = None if last is None else timeutil.age(last, now)
             if (screen is None or not self._in_season(name, month)
                     or aside(screen)
-                    or (last is not None
-                        and now - last < self._config.ALERT_EVERY_SECONDS)):
+                    or (since is not None
+                        and since < self._config.ALERT_EVERY_SECONDS)):
                 continue
             try:
                 found = screen.subjects(store, now)

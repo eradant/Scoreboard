@@ -12,14 +12,20 @@ import config
 import timeutil
 
 _HEADERS = {"User-Agent": "curl/8.7.1"}
-_NEVER = 1000000000  # how overdue a source is that has never been tried
+_NEVER = 1000000000  # how overdue a source is that has no data
+_AGREE_SECONDS = 300  # two replies this close give the same time
 
 _session = None
 _pool = None
+_doubted = None  # how far ahead the last reply's time was, if not believed
 
 
 class FetchError(Exception):
     """A download that gave no data. The message is safe to print."""
+
+
+class RateLimited(FetchError):
+    """The service answered that it is being asked too often."""
 
 
 def connected():
@@ -79,13 +85,27 @@ def _new_connection():
 
 
 def _set_clock(headers):
-    """Set the clock from a reply's Date header, if it can be read."""
+    """Set the clock from a reply's Date header, if it can be read.
+
+    Once the clock is set, a date more than a day away from it is believed
+    only if the next reply says the same.
+    """
+    global _doubted
     import rtc
     try:
         for key, value in headers.items():
             if key.lower() == "date":
-                epoch = timeutil.parse_http_date(value)
-                if abs(epoch - int(time.time())) > 2:
+                epoch, now = timeutil.parse_http_date(value), int(time.time())
+                ahead = epoch - now
+                if (now >= config.TIME_KNOWN_EPOCH
+                        and abs(ahead) > timeutil.DAY
+                        and (_doubted is None
+                             or abs(ahead - _doubted) > _AGREE_SECONDS)):
+                    _doubted = ahead
+                    print("clock not set: date far off")
+                    return
+                _doubted = None
+                if abs(ahead) > 2:
                     rtc.RTC().datetime = time.localtime(epoch)
     except Exception as error:  # the reply itself is still good
         print("clock not set:", type(error).__name__)
@@ -111,8 +131,13 @@ def fetch(source, settings):
     response = None
     try:
         url, headers = _request(source, settings, int(time.time()))
-        response = _new_connection().get(url, headers=headers,
-                                         timeout=config.FETCH_TIMEOUT)
+        # A redirect would take a source's own headers, a key among them, along
+        # to wherever it points.
+        response = _new_connection().get(
+            url, headers=headers, timeout=config.FETCH_TIMEOUT,
+            allow_redirects=not hasattr(source, "headers"))
+        if response.status_code == 429:
+            raise RateLimited("status 429")
         if response.status_code != 200:
             raise FetchError("status %d" % response.status_code)
         _set_clock(response.headers)
@@ -138,86 +163,112 @@ def usable(source, settings):
     return True
 
 
+def service(source, settings):
+    """The domain that a source comes from, such as "usgs.gov"."""
+    url = _request(source, settings, config.TIME_KNOWN_EPOCH)[0]
+    return ".".join(url.split("/")[2].split(".")[-2:])
+
+
 def overdue(source, store, now):
     """Seconds since the source became due, or None if it is not due."""
     age = store.age(source.NAME, now)
     waited = _NEVER if age is None else age - source.REFRESH_S
-    failed = store.since_failure(source.NAME, now)
-    if failed is not None:
-        waited = min(waited, failed - config.RETRY_SECONDS)
     return waited if waited >= 0 else None
 
 
-def due(sources, store, now):
-    """The source that has been due longest, or None."""
-    best, longest = None, -1
-    for source in sources:
-        waited = overdue(source, store, now)
-        if waited is not None and waited > longest:
-            best, longest = source, waited
-    return best
-
-
-def urgent(sources, store, now):
-    """A source whose data is about to expire and can be tried now, or None."""
-    for source in sources:
-        age = store.age(source.NAME, now)
-        failed = store.since_failure(source.NAME, now)
-        if (age is not None
-                and config.EXPIRE_SECONDS - config.URGENT_SECONDS <= age
-                <= config.EXPIRE_SECONDS
-                and (failed is None or failed >= config.RETRY_SECONDS)):
-            return source
-    return None
+def urgent(source, store, now):
+    """True if its data has expired or is about to, or there is none."""
+    age = store.age(source.NAME, now)
+    return age is None or age >= config.EXPIRE_SECONDS - config.URGENT_SECONDS
 
 
 class Health:
-    """Counts failures since the last success, to reconnect or restart."""
+    """Decides what to try next, and when to reconnect or restart.
+
+    A source that fails waits longer each time. Once several sources in a row
+    have failed, not all from one service, it is taken for an outage: they take
+    turns at a slow pace until one succeeds. up is always the seconds since the board started,
+    which unlike the time of day never jumps.
+    """
 
     def __init__(self):
-        self.ok()
+        self._waits = {}  # source name -> (failures in a row, up to try again)
+        self._failed_at = 0  # up at the last failure
+        self._reconnected_at = None
+        self.start_over()
 
-    def ok(self):
-        self._failures = 0
-        self._failing = set()  # sources that have failed in this round
-        self._rounds = 0
+    def start_over(self):
+        """Forget the failures in a row: one worked, or Wi-Fi is not there."""
+        self._run = {}  # source name -> its service, for each that failed
+        self._since = None  # up at the first of them
 
-    def failed(self, name, wifi_up, names, has_data, uptime):
-        """Count a failure; "restart", "reconnect" or None.
+    def services_down(self):
+        """How many services have failed since the last success."""
+        return len(set(self._run.values()))
 
-        names are all the sources in use; a round is over once each has failed.
-        has_data says that one of them still has data fit to show, which a
-        restart would throw away. uptime is in seconds.
+    def offline(self):
+        return (len(self._run) >= config.OUTAGE_SOURCES
+                and self.services_down() >= config.OUTAGE_SERVICES)
+
+    def ok(self, source, up):
+        if self.offline():  # the outage was to blame, not the sources
+            latest = up + config.RECOVERY_SECONDS
+            for name in self._run:
+                failures, again = self._waits[name]
+                self._waits[name] = (failures, min(again, latest))
+        self._waits.pop(source.NAME, None)
+        self.start_over()
+
+    def failed(self, source, service, up, limited=False):
+        """Note a failure; limited if the service asked for fewer requests."""
+        failures = self._waits.get(source.NAME, (0, 0))[0]
+        wait = 0
+        if limited or not self.offline():
+            waits = config.RETRY_SECONDS
+            wait = waits[min(failures, len(waits) - 1)]
+            failures += 1
+        if limited:  # it did answer, so this says nothing of an outage
+            wait = max(wait, source.REFRESH_S)
+        else:
+            self._run[source.NAME] = service
+            if self._since is None:
+                self._since = up
+        self._waits[source.NAME] = (failures, up + wait)
+        self._failed_at = up
+
+    def remedy(self, up, has_data):
+        """After a failure: "restart", "reconnect" or None.
+
+        has_data says that some source in use still has data fit to show,
+        which a restart would throw away.
         """
-        self._failures += 1
-        if wifi_up:
-            self._failing.add(name)
-            if all(n in self._failing for n in names):
-                self._rounds += 1
-                self._failing = set()
-        if (wifi_up and not has_data
-                and self._rounds >= config.RESTART_ROUNDS
-                and uptime >= config.RESTART_UPTIME_SECONDS):
+        if (self._since is not None and not has_data
+                and up - self._since >= config.RESTART_SECONDS):
             return "restart"
-        if self._failures % config.RECONNECT_AFTER == 0:
+        if self.offline() and (
+                self._reconnected_at is None
+                or up - self._reconnected_at >= config.RECONNECT_SECONDS):
+            self._reconnected_at = up
             return "reconnect"
         return None
 
-    def choose(self, sources, store, now):
-        """(source, seconds it has waited) to fetch next, or None.
+    def choose(self, sources, store, now, up):
+        """(source, seconds overdue) to fetch next, or None.
 
-        While downloads are failing, a source that has not failed yet is tried
-        even before it is due, to tell one broken source from a broken network.
-        One that has been due for longer still goes first.
+        The longest overdue whose wait is over, those that failed last time
+        after the rest, so that broken ones never hold up the others. In an
+        outage the one tried least recently, whatever its wait.
         """
-        source = due(sources, store, now)
-        waited = -1 if source is None else overdue(source, store, now)
-        ages = [store.since_failure(name, now) for name in self._failing]
-        ages = [age for age in ages if age is not None]
-        if ages and min(ages) >= config.RETRY_SECONDS:
-            probe_waited = min(ages) - config.RETRY_SECONDS
-            if probe_waited >= waited:
-                for probe in sources:
-                    if probe.NAME not in self._failing:
-                        return probe, probe_waited
-        return None if source is None else (source, waited)
+        offline = self.offline()
+        if offline and up - self._failed_at < config.OUTAGE_RETRY_SECONDS:
+            return None
+        best, best_rank = None, None
+        for source in sources:
+            waited = overdue(source, store, now)
+            failures, again = self._waits.get(source.NAME, (0, 0))
+            if waited is None or (again > up and not offline):
+                continue
+            rank = -again if offline else (failures == 0, waited)
+            if best is None or rank > best_rank:
+                best, best_rank = (source, waited), rank
+        return best

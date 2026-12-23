@@ -11,6 +11,7 @@ _J2000_DAYS = 10957  # 2000-01-01, counted from 1970-01-01
 _PST = -8 * 3600
 _PDT = -7 * 3600
 _SATURDAY = 5  # Monday is 0
+_AHEAD = 300  # a time this far in the future can be put down to clocks
 WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 # The days in each month of a leap year, for tables with a place for every date.
 MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
@@ -118,6 +119,12 @@ def local(epoch):
     year, month, day = _civil_from_days(days)
     return (year, month, day, seconds // 3600, seconds % 3600 // 60,
             _weekday(days))
+
+
+def age(then, now):
+    """Seconds since then, or None if it lies in the future, so that nothing
+    seems new for as long as a clock was wrong. A little ahead is allowed."""
+    return now - then if now - then >= -_AHEAD else None
 
 
 def noon(epoch):

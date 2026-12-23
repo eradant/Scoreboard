@@ -48,9 +48,11 @@ def advance(store, now):
 
 
 def _current(report, now):
-    """False once a report has run out, or is too old whatever it says."""
+    """False once a report has run out, is too old whatever it says, or
+    comes from the future."""
     until = report["until"]
-    return (now - report["at"] <= config.EXPIRE_SECONDS
+    age = timeutil.age(report["at"], now)
+    return (age is not None and age <= config.EXPIRE_SECONDS
             and (until is None or now <= until))
 
 

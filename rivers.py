@@ -10,7 +10,8 @@ def reading(store, gauge, now):
     """A gauge's {"cfs", "ft", "temp_f"}, all None if it is old or missing."""
     if not store.expired("river", now):
         data = store.get("river")[gauge]
-        if data["at"] is not None and now - data["at"] <= config.EXPIRE_SECONDS:
+        age = None if data["at"] is None else timeutil.age(data["at"], now)
+        if age is not None and age <= config.EXPIRE_SECONDS:
             return data
     return dict.fromkeys(_FIELDS)
 

@@ -192,6 +192,13 @@ class TurnTests(unittest.TestCase):
             self.assertIsNone(r.alert(s, DEC + later))
         self.assertIs(r.alert(s, DEC + 300), smoke_alert)
 
+    def test_an_alert_shown_while_the_clock_was_wrong_can_come_again(self):
+        r = rotation()
+        year = 365 * 86400  # so that it is the same season
+        self.assertIs(r.alert(loud(DEC + year), DEC + year), smoke_alert)
+        r.next(loud(), DEC)
+        self.assertIs(r.alert(loud(), DEC), smoke_alert)
+
     def test_up_after_a_stand_in_aurora_silences_and_goes_on(self):
         r, s = rotation(ALERTS + (aurora,)), loud()
         r.next(s, DEC)  # nothing else to show

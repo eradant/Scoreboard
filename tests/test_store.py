@@ -32,6 +32,19 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(self.store.stale("air", PUT + 3 * 1800))
         self.assertTrue(self.store.stale("air", PUT + 3 * 1800 + 1))
 
+    def test_stale_after_nine_hours_at_the_latest(self):
+        store = Store({}, {"snotel": 6 * HOUR})
+        store.put("snotel", {}, PUT)
+        self.assertFalse(store.stale("snotel", PUT + 9 * HOUR))
+        self.assertTrue(store.stale("snotel", PUT + 9 * HOUR + 1))
+
+    def test_a_reading_from_the_future_is_expired(self):
+        self.store.put("air", {"aqi": 42}, PUT)
+        self.assertFalse(self.store.expired("air", PUT - 300))
+        self.assertTrue(self.store.expired("air", PUT - 301))
+        self.assertFalse(self.store.stale("air", PUT - 301))
+        self.assertIsNone(self.store.age("air", PUT - 301))
+
     def test_expired_just_past_12_hours(self):
         self.store.put("air", {"aqi": 42}, PUT)
         self.assertFalse(self.store.expired("air", PUT + 43200))

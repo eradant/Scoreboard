@@ -59,6 +59,7 @@ OFF_SEASON_SWAP = {"snow_report": "river_outlook", "mountains": "best_time"}
 
 # Store: when data gets the amber dot, and when it is too old to show.
 STALE_REFRESHES = 3
+STALE_SECONDS = 9 * 3600  # at the latest, for what is seldom refreshed
 EXPIRE_SECONDS = 12 * 3600
 
 # Alerts.
@@ -81,16 +82,23 @@ FETCH_ONLY_ON_STILL = True
 # Fetching. A source with a STILL screen in front of it is fetched when due;
 # otherwise it waits for a screen change once this far overdue.
 FETCH_OVERDUE_SECONDS = 120
-RETRY_SECONDS = 60  # before a source that failed is tried again
-RETRY_SWEEP = 2  # sources tried in one go while the time is still unknown
-URGENT_SECONDS = 3600  # Aurora is interrupted this long before data expires
+# Waits before a source that failed is tried again: after its first failure in
+# a row, its second and so on. The last one repeats.
+RETRY_SECONDS = (60, 120, 300, 900, 3600)
+# It is taken for an outage once this many sources, from this many services,
+# have failed with no success between; so one broken service never is. Then
+# there is one try of any source each so often, and the network is rebuilt now
+# and then. The LOADING screen ends as soon as there are that many services.
+OUTAGE_SOURCES = 3
+OUTAGE_SERVICES = 2
+OUTAGE_RETRY_SECONDS = 300
+RECONNECT_SECONDS = 900
+RECOVERY_SECONDS = 900  # the longest wait left to a source after an outage
+URGENT_SECONDS = 3600  # Aurora is interrupted from this long before data expires
 FETCH_TIMEOUT = 15
-RECONNECT_AFTER = 3  # consecutive failures before rebuilding the network
-# A restart needs this many rounds with no success, a round being over once
-# every source has failed; and no unexpired data; and this much uptime, so
-# that a board without internet does not restart over and over.
-RESTART_ROUNDS = 10
-RESTART_UPTIME_SECONDS = 3600
+# A restart needs failures for this long, with Wi-Fi up and no success, and no
+# unexpired data. So it comes at most once in this time.
+RESTART_SECONDS = 3600
 WIFI_TIMEOUT = 5  # for one attempt to join
 WIFI_RETRY_SECONDS = 120
 TIME_KNOWN_EPOCH = 1767225600  # a clock before 2026 has not been set

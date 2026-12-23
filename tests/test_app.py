@@ -74,6 +74,7 @@ class Network:
         self.up = True
         self.online = False
         self.failing = set()
+        self.fail_seconds = 2  # 15 if every try runs out of time
         self.log = []  # (seconds, what)
         self.data = fixture_store()
 
@@ -91,9 +92,11 @@ class Network:
 
     def fetch(self, source, settings):
         self.log.append((self.device.seconds, source.NAME))
-        self.device.sleep(2)  # a download freezes the panel
+        # A download freezes the panel.
         if source.NAME in self.failing:
+            self.device.sleep(self.fail_seconds)
             raise net.FetchError("status 500")
+        self.device.sleep(2)
         self.device.set_epoch(NOW + int(self.device.seconds))
         return self.data.get(source.NAME)
 
@@ -277,6 +280,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(rig.screen, "aurora")
 
 
+ALL = {source.NAME for source, _ in FIXTURES}
 OPEN_METEO = {"home", "mountains", "recent_snow", "freezing", "air"}
 
 
@@ -290,19 +294,109 @@ class Everything:
     tick = staticmethod(lambda s, store, now, t: None)
 
 
-class TroubleTests(unittest.TestCase):
-    def test_outage_restarts_only_once_the_data_has_expired(self):
-        rig = Rig()
+def rig_with_everything(failing=()):
+    rig = Rig(screens=(Everything, aurora),
+              sources=tuple(source for source, _ in FIXTURES))
+    rig.network.failing = set(failing)
+    return rig
+
+
+class StartTroubleTests(unittest.TestCase):
+    def test_no_internet_ends_loading_after_two_services_fail(self):
+        rig = rig_with_everything(ALL)
+        rig.network.fail_seconds = 15
         rig.start()
-        fetched_at = rig.device.seconds
-        rig.network.failing = {"home", "river_week"}
-        out = rig.run(11.9 * 3600, 1)
-        self.assertEqual(rig.device.restarts, [])
-        self.assertIsNotNone(rig.store.get("home"))
-        self.assertIn(("reconnect"), [what for _, what in rig.network.log])
+        self.assertEqual(rig.network.fetched(), ["home", "river_week"])
+        self.assertEqual(rig.screen, "aurora")
+
+    def test_one_service_down_still_gives_the_time_and_the_rest(self):
+        rig = rig_with_everything(OPEN_METEO)
+        rig.start()
+        self.assertIsNotNone(rig.app.now())
+        self.assertEqual(rig.screen, "right_now")
+        fetched = rig.network.fetched()
+        self.assertEqual(fetched[:2], ["home", "river_week"])  # time early
+        self.assertEqual(sorted(fetched), sorted(ALL))  # each once
+        for name in ALL - OPEN_METEO:
+            self.assertIsNotNone(rig.store.get(name), name)
+
+    def test_what_a_short_start_left_out_is_fetched_behind_the_screens(self):
+        rig = rig_with_everything({"river", "river_week",
+                                   "river_forecast"})
+        rig.start()
+        self.assertLess(len(rig.network.fetched()), len(ALL))
+        self.assertEqual(rig.screen, "right_now")
+        rig.run(config.OUTAGE_RETRY_SECONDS + 120)
+        for name in ALL - rig.network.failing:
+            self.assertIsNotNone(rig.store.get(name), name)
+
+    def test_the_time_is_found_while_two_services_are_down(self):
+        rig = rig_with_everything(ALL - {"river_forecast"})
+        rig.start()
+        self.assertIsNone(rig.app.now())
+        # Every source has its turn at one try in five minutes.
+        rig.run(len(ALL) * 330, 1)
+        self.assertIsNotNone(rig.app.now())
+
+    def test_while_the_time_is_unknown_the_tries_are_apart(self):
+        rig = rig_with_everything(ALL)
+        rig.start()
         rig.run(3600, 1)
-        first = rig.device.restarts[0] - fetched_at
-        # What is lost is home's reading, which had just become unfit to show.
+        _, second, *times = [at for at, what in rig.network.log if what in ALL]
+        self.assertGreaterEqual(times[0] - second, config.SCREEN_SECONDS)
+        for a, b in zip(times, times[1:]):
+            self.assertTrue(300 <= b - a < 320, times)
+
+
+class TroubleTests(unittest.TestCase):
+    def frozen(self, rig, since):
+        return sum(rig.network.fail_seconds for at, what in rig.network.log
+                   if what in ALL and at >= since)
+
+    def test_an_outage_freezes_little_and_ends_soon(self):
+        rig = rig_with_everything()
+        rig.start()
+        rig.run(1800, 1)
+        since = rig.device.seconds
+        rig.network.failing = set(ALL)
+        rig.network.fail_seconds = 15
+        rig.run(3 * 3600, 1)
+        self.assertLess(self.frozen(rig, since) / (3 * 3600), 0.06)
+        resets = [at for at, what in rig.network.log if what == "reconnect"]
+        self.assertGreater(len(resets), 5)
+        for a, b in zip(resets, resets[1:]):
+            self.assertGreaterEqual(b - a, 900)
+        rig.network.failing = set()
+        back = rig.device.epoch()
+        rig.run(1200, 1)
+        for source, _ in FIXTURES:
+            self.assertLess(
+                rig.store.age(source.NAME, rig.device.epoch()),
+                max(source.REFRESH_S + 200, rig.device.epoch() - back + 1),
+                source.NAME)
+
+    def test_a_short_outage_also_ends_within_20_minutes(self):
+        for minutes in (20, 35, 50, 65):
+            rig = rig_with_everything()
+            rig.start()
+            rig.network.failing = set(ALL)
+            rig.run(minutes * 60, 1)
+            rig.network.failing = set()
+            rig.run(1200, 1)
+            for source, _ in FIXTURES:
+                waited = net.overdue(source, rig.store, rig.device.epoch())
+                self.assertLess(waited or 0, 200, (minutes, source.NAME))
+
+    def test_an_outage_restarts_only_once_the_data_has_expired(self):
+        rig = rig_with_everything()
+        rig.start()
+        rig.network.failing = set(ALL)
+        out = rig.run(11.9 * 3600, 5)
+        self.assertEqual(rig.device.restarts, [])
+        for name in ALL:
+            self.assertFalse(rig.store.expired(name, rig.device.epoch()), name)
+        rig.run(3600, 5)
+        first = rig.device.restarts[0]
         self.assertTrue(config.EXPIRE_SECONDS < first
                         < config.EXPIRE_SECONDS + 400, first)
         self.assertIn("status 500", out)
@@ -310,69 +404,45 @@ class TroubleTests(unittest.TestCase):
             self.assertNotIn(secret, out)
 
     def test_boot_without_internet_restarts_after_an_hour_not_in_a_loop(self):
-        rig = Rig()
-        rig.network.failing = {"home", "river_week"}
+        rig = rig_with_everything(ALL)
         rig.start()
         rig.run(3590, 1)
         self.assertEqual(rig.device.restarts, [])
         self.assertEqual(rig.screen, "aurora")
-        rig.run(200, 1)
-        self.assertTrue(3600 <= rig.device.restarts[0] < 3700,
+        rig.run(400, 1)
+        self.assertTrue(3600 <= rig.device.restarts[0] < 3950,
                         rig.device.restarts)
 
-    def test_reconnecting_keeps_the_data(self):
-        rig = Rig()
+    def test_internet_that_follows_wifi_late_has_an_hour_before_a_restart(self):
+        rig = rig_with_everything(ALL)
         rig.start()
-        rig.network.failing = {"home"}
+        rig.network.up = False
         rig.run(2 * 3600, 1)
-        self.assertIn("reconnect", [what for _, what in rig.network.log])
-        self.assertIsNotNone(rig.store.get("home"))
+        rig.network.up = True
+        rig.run(3500, 1)
         self.assertEqual(rig.device.restarts, [])
 
-    def rig_with_everything(self):
-        rig = Rig(screens=(Everything, aurora),
-                  sources=tuple(source for source, _ in FIXTURES))
-        rig.network.failing = set(OPEN_METEO)
-        return rig
-
-    def working(self, rig):
-        """Sources in season that are not failing."""
-        return {s.NAME for s, _ in FIXTURES} - OPEN_METEO
-
-    def test_one_service_down_at_boot_still_gives_the_time_and_the_rest(self):
-        rig = self.rig_with_everything()
+    def downloads(self, failing):
+        """In a day; and seconds until the source is back once it can be."""
+        rig = rig_with_everything()
         rig.start()
-        self.assertIsNotNone(rig.app.now())
-        self.assertEqual(rig.screen, "right_now")
-        for name in self.working(rig):
-            self.assertIsNotNone(rig.store.get(name), name)
-        fetched = rig.network.fetched()
-        self.assertEqual(fetched[:2], ["home", "river_week"])  # time early
-        self.assertEqual(len(set(fetched[:12])), 12)  # the sweep, each once
-        self.assertIn("reconnect", [what for _, what in rig.network.log])
+        rig.network.failing = set(failing)
+        since = rig.device.seconds
+        rig.run(86400, 5)
+        count = len([1 for at, what in rig.network.log
+                     if what in ALL and at >= since])
+        rig.network.failing = set()
+        rig.run(3700, 5)
+        for name in failing:
+            self.assertFalse(rig.store.expired(name, rig.device.epoch()), name)
+        self.assertNotIn("reconnect", [what for _, what in rig.network.log])
+        self.assertEqual(rig.device.restarts, [])
+        return count
 
-    def test_a_sweep_cut_short_resumes_where_it_stopped(self):
-        rig = self.rig_with_everything()
-        rig.network.failing = {s.NAME for s, _ in FIXTURES}
-        connect = rig.network.connect
-
-        def once():  # the network cannot be rejoined after the reconnect
-            rig.network.up = not any(
-                what == "reconnect" for _, what in rig.network.log)
-            return connect()
-
-        rig.network.connect = once
-        rig.start()
-        first = rig.network.fetched()
-        self.assertLess(len(first), 12)
-        rig.network.connect = connect
-        rig.network.up = True
-        rig.network.failing = set(OPEN_METEO)
-        rig.run(130)
-        later = rig.network.fetched()[len(first):]
-        self.assertNotIn(later[0], first)
-        for name in self.working(rig):
-            self.assertIsNotNone(rig.store.get(name), name)
+    def test_one_broken_source_adds_few_downloads_and_comes_back(self):
+        healthy = self.downloads(())
+        for name in ("shasta", "passes", "river_forecast"):
+            self.assertLessEqual(self.downloads((name,)), 1.25 * healthy, name)
 
 
 class StandingInTests(unittest.TestCase):
@@ -388,7 +458,7 @@ class StandingInTests(unittest.TestCase):
         rig.run(13 * 3600, 1)
         self.assertEqual(rig.screen, "aurora")
         rig.network.failing = set()
-        rig.run(200, 1)
+        rig.run(config.RETRY_SECONDS[-1] + 20, 1)
         self.assertEqual(rig.screen, "right_now")
 
     def test_data_missing_since_start_up_is_fetched(self):
@@ -403,11 +473,13 @@ class StandingInTests(unittest.TestCase):
     def test_at_most_one_download_in_a_screen_turn(self):
         rig = Rig(screens=(right_now, aurora),
                   sources=tuple(source for source, _ in FIXTURES))
-        rig.rotation.wanted = lambda now: {s.NAME for s, _ in FIXTURES}
-        rig.network.failing = {s.NAME for s, _ in FIXTURES} - {"river_week"}
+        rig.rotation.wanted = lambda now: ALL
+        rig.network.failing = {"home"}  # so that Aurora stands in
         rig.start()
         before = len(rig.network.fetched())
+        rig.store._readings.clear()
         rig.run(300)
+        self.assertEqual(rig.screen, "aurora")
         times = [at for at, what in rig.network.log
                  if what not in ("connect", "reconnect")][before:]
         self.assertTrue(times)
@@ -415,34 +487,35 @@ class StandingInTests(unittest.TestCase):
             self.assertGreaterEqual(b - a, config.SCREEN_SECONDS)
 
 
-class UnknownTimeTests(unittest.TestCase):
-    def test_a_retry_sweep_tries_two_sources_and_in_time_all_of_them(self):
-        names = {s.NAME for s, _ in FIXTURES}
-        rig = Rig(screens=(Everything, aurora),
-                  sources=tuple(source for source, _ in FIXTURES))
-        rig.network.failing = set(names)
-        rig.start()
-        self.assertEqual(len(rig.network.fetched()), len(names))  # start-up: all
-        tried = set()
-        for _ in range(len(names)):
-            before = len(rig.network.fetched())
-            swept_at = rig.app._swept_at
-            while rig.app._swept_at == swept_at:
-                rig.run(1)
-            sweep = rig.network.fetched()[before:]
-            self.assertTrue(1 <= len(sweep) <= 2, sweep)
-            tried.update(sweep)
-        self.assertEqual(tried, names)
+class AuroraOnTests(unittest.TestCase):
+    """The user has turned Aurora on, so only urgent data is fetched."""
 
-    def test_a_retry_that_gets_the_time_goes_on_to_the_rest(self):
-        rig = Rig(screens=(Everything, aurora),
-                  sources=tuple(source for source, _ in FIXTURES))
-        rig.network.failing = {s.NAME for s, _ in FIXTURES}
+    def test_expired_data_is_fetched_too_with_the_same_waits(self):
+        rig = Rig(screens=(clock, right_now, aurora))
         rig.start()
+        rig.device.keys = ["down"]
+        rig.network.failing = {"home"}
+        rig.run(14 * 3600, 1)
+        self.assertTrue(rig.store.expired("home", rig.device.epoch()))
+        tries = [at for at, what in rig.network.log if what == "home"][1:]
+        gaps = [b - a for a, b in zip(tries, tries[1:])]
+        self.assertGreaterEqual(len(gaps), 5)
+        for gap, wait in zip(gaps, (60, 120, 300, 900, 3600)):
+            self.assertTrue(wait <= gap <= wait + 15, gaps)
         rig.network.failing = set()
-        rig.run(config.RETRY_SECONDS + 30)
-        for source, _ in FIXTURES:
-            self.assertIsNotNone(rig.store.get(source.NAME), source.NAME)
+        rig.run(3700, 1)
+        self.assertFalse(rig.store.expired("home", rig.device.epoch()))
+        self.assertEqual(rig.screen, "aurora")
+
+
+class ClockJumpTests(unittest.TestCase):
+    def test_data_from_a_time_the_clock_was_wrong_is_fetched_again(self):
+        rig = Rig()
+        rig.start()
+        rig.store.put("home", rig.store.get("home"), NOW + 400 * 86400)
+        before = len(rig.network.fetched())
+        rig.run(60)
+        self.assertEqual(rig.network.fetched()[before:], ["home"])
 
 
 class PrepareTests(unittest.TestCase):

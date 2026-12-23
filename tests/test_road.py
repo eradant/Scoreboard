@@ -120,6 +120,10 @@ class RoadScreenTests(unittest.TestCase):
                         dict(until=None)):
             self.assertIn("PACKED SNOW", shown(store(**changes)), changes)
 
+    def test_a_report_from_the_future_is_not_current(self):
+        self.assertIn("PACKED SNOW", shown(store(at=NOW + 300, until=None)))
+        self.assertIn("OLD REPORT", shown(store(at=NOW + 301, until=None)))
+
     def test_both_roads_old(self):
         old = store(until=NOW - 1)
         for title in ("SISKIYOU SUMMIT", "MT ASHLAND ROAD"):

@@ -32,8 +32,7 @@ class App:
         self._changed_at = 0  # ms, when its ten seconds began
         self._drawn_at = 0  # ms, when its motion began
         self._joined_at = None  # ms of the last attempt to join Wi-Fi
-        self._swept_at = None  # ms when the last sweep ended
-        self._sweep_from = 0  # index in sources where the next sweep starts
+        self._looked_at = 0  # ms when Aurora last looked for downloads
         self._booted_at = device.ms()
         self._seen = None  # what the panel's picture was drawn from
         self._strikes = {}  # screen name -> (failed turns running, ms)
@@ -49,9 +48,15 @@ class App:
         epoch = self.device.epoch()
         return epoch if epoch >= config.TIME_KNOWN_EPOCH else None
 
+    def _uptime(self):
+        return (self.device.ms() - self._booted_at) // 1000
+
     def _wanted(self):
-        names = self.rotation.wanted(self.now())
-        return [s for s in self.sources if s.NAME in names]
+        """The sources in use, and the one for the time until it is known."""
+        now = self.now()
+        names = self.rotation.wanted(now)
+        return [s for s in self.sources
+                if s.NAME in names or (now is None and s is self.time_source)]
 
     def _join(self):
         """True if Wi-Fi is up, trying to join now and then if it is not."""
@@ -61,8 +66,13 @@ class App:
         if (self._joined_at is not None
                 and ms - self._joined_at < config.WIFI_RETRY_SECONDS * 1000):
             return False
+        # The first try after reconnect() can miss a network that is there.
+        again = self._joined_at is not None
         self._joined_at = ms
-        return self.network.connect()
+        joined = self.network.connect()
+        if again and not joined:
+            self.health.start_over()
+        return joined
 
     def _fetch(self, source):
         self.device.light("fetch")
@@ -72,14 +82,17 @@ class App:
             print("fetch failed:", source.NAME, error)
             self._failed += 1
             self.device.light("error")
+            up = self._uptime()
+            self.health.failed(
+                source, net.service(source, self.store.settings), up,
+                isinstance(error, net.RateLimited))
+            if not self.network.connected():
+                self.health.start_over()
+                return
             epoch = self.device.epoch()
-            self.store.tried(source.NAME, epoch)
-            names = ([s.NAME for s in self._wanted()]
-                     or [self.time_source.NAME])
-            action = self.health.failed(
-                source.NAME, self.network.connected(), names,
-                any(not self.store.expired(name, epoch) for name in names),
-                (self.device.ms() - self._booted_at) // 1000)
+            action = self.health.remedy(
+                up, any(not self.store.expired(s.NAME, epoch)
+                        for s in self._wanted()))
             if action == "restart":
                 print("nothing left to show from any source, restarting")
                 self.device.restart()
@@ -89,48 +102,26 @@ class App:
             return
         self._ok += 1
         self.store.put(source.NAME, data, self.device.epoch())
-        self.health.ok()
+        self.health.ok(source, self._uptime())
         self.device.light("off")
 
-    def _sweep(self, retry=False):
-        """Fetch everything the screens in season show, one after another.
+    def _sweep(self):
+        """Fetch everything in use, one after another.
 
-        It starts after the last source tried, so that one cut short by the
-        network gets to the rest next time. A retry stops after a few tries
-        while the time is still unknown, to leave Aurora moving.
+        It ends early once two services in a row have failed, as the network
+        may be down; the rest are then fetched behind the screens.
         """
-        count = len(self.sources)
-        start = self._sweep_from
-        asked_time = False
-        tried = 0
-
-        def enough():
-            return retry and self.now() is None and tried >= config.RETRY_SWEEP
-
-        for offset in range(count):
-            if enough():
-                break
-            index = (start + offset) % count
-            source = self.sources[index]
-            # The season is only known once a reply has given the time.
-            if (source.NAME not in self.rotation.wanted(self.now())
-                    or (asked_time and source is self.time_source)):
-                continue
-            if not self._join():  # joins again at once after a reconnect
-                break
-            self._sweep_from = (index + 1) % count
-            asked_time = asked_time or source is self.time_source
+        tried = set()
+        while self.health.services_down() < config.OUTAGE_SERVICES:
+            # Asked anew each time: a reply with the time gives the season.
+            left = [s for s in self._wanted() if s.NAME not in tried]
+            if not left or not self._join():
+                return
+            source = left[0]
+            if tried and self.time_source in left and self.now() is None:
+                source = self.time_source  # the first one gave no time
+            tried.add(source.NAME)
             self._fetch(source)
-            tried += 1
-            if (self.now() is None and not asked_time and not enough()
-                    and self._join()):
-                asked_time = True
-                tried += 1
-                self._fetch(self.time_source)
-        if (self.now() is None and not asked_time and not enough()
-                and self._join()):
-            self._fetch(self.time_source)
-        self._swept_at = self.device.ms()
 
     def start(self):
         """Show LOADING, fetch everything and put up the first screen."""
@@ -148,6 +139,7 @@ class App:
         if self._join():
             self._sweep()
         self.change()
+        self._looked_at = self.device.ms()
 
     def _report(self):
         """Print the status line and start counting again."""
@@ -271,41 +263,41 @@ class App:
         # Aurora only standing in is waiting for data, so it downloads too.
         standing_in = aurora and not self.rotation.aurora_on and now is not None
         if not by_button and (standing_in or not aurora):
-            self._fetch_behind(self.screen, standing_in)
+            self._fetch_due(self._wanted(), standing_in)
             self._changed_at = self.device.ms()
         if redrawn:
             self._drawn_at = self.device.ms()
 
-    def _fetch_behind(self, screen, at_once):
-        """At most one download, while the new screen stands still.
+    def _fetch_due(self, sources, at_once):
+        """At most one download, of a source that is due.
 
-        at_once takes whatever is due, however the screen moves.
+        Unless at_once, it waits for a screen that stands still, though not
+        for long.
         """
-        if not self._join():
-            return
-        choice = self.health.choose(self._wanted(), self.store,
-                                    self.device.epoch())
+        choice = self.health.choose(sources, self.store, self.device.epoch(),
+                                    self._uptime())
         if choice is None:
             return
         source, waited = choice
-        if (at_once or getattr(screen, "STILL", False)
+        if ((at_once or getattr(self.screen, "STILL", False)
                 or not config.FETCH_ONLY_ON_STILL
-                or waited >= config.FETCH_OVERDUE_SECONDS):
+                or waited >= config.FETCH_OVERDUE_SECONDS)
+                and self._join()):
             self._fetch(source)
 
     def _during_aurora(self):
-        """Interrupt the motion only to get the time, or to keep data alive."""
-        now = self.now()
-        if now is None:
-            ms = self.device.ms()
-            if (self._swept_at is None
-                    or ms - self._swept_at >= config.RETRY_SECONDS * 1000):
-                if self._join():
-                    self._sweep(retry=True)
-        else:
-            source = net.urgent(self._wanted(), self.store, now)
-            if source is not None and self._join():
-                self._fetch(source)
+        """Interrupt the motion only to get the time, or to keep data alive.
+
+        When Aurora only stands in for the others, change() downloads.
+        """
+        if self.now() is not None and not self.rotation.aurora_on:
+            return
+        if self.device.ms() - self._looked_at < config.SCREEN_SECONDS * 1000:
+            return
+        epoch = self.device.epoch()
+        self._fetch_due([s for s in self._wanted()
+                         if net.urgent(s, self.store, epoch)], True)
+        self._looked_at = self.device.ms()
 
     def step(self):
         """One frame, timed, then the status line if it is due."""
