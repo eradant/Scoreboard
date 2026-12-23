@@ -5,6 +5,10 @@
 #
 # --bench installs tools/bench/code.py as code.py instead of the real one.
 # settings.toml holds the Wi-Fi password and is never copied or touched.
+#
+# Files are written in place, and every one is then compared byte for byte: a
+# copy through a temporary name once left a damaged entry on the drive. The
+# script exits non-zero and names each file that differs.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,10 +35,17 @@ export COPYFILE_DISABLE=1  # no ._ metadata files on the FAT drive
 list_metadata() { find "$DEST" -name '._*' 2>/dev/null | sort || true; }
 BEFORE="$(list_metadata)"
 
-# Only what is named here is copied. -c compares contents, because FAT times
-# are too coarse to trust.
-copy() {
-    rsync -rcv $DRY \
+# Only what is named here is deployed. It is gathered in a staging folder
+# first, which is then the list of what to copy and to compare.
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/deploy.XXXXXX")"
+cleanup() {
+    rm -rf -- "$STAGE"
+    [ -n "$DRY" ] || sync
+}
+trap cleanup EXIT
+
+stage() {
+    rsync -r \
         --exclude='settings.toml' --exclude='._*' --exclude='.DS_Store' \
         --exclude='__pycache__' "$@"
 }
@@ -44,7 +55,7 @@ if [ "$BENCH" = 1 ]; then
     CODE=(--exclude='/code.py')
 fi
 
-copy "${CODE[@]}" \
+stage "${CODE[@]}" \
     --include='/config.py' --include='/store.py' --include='/timeutil.py' \
     --include='/gfx.py' --include='/font.py' --include='/rotation.py' \
     --include='/hardware.py' --include='/net.py' --include='/scoring.py' \
@@ -55,11 +66,16 @@ copy "${CODE[@]}" \
     --include='/lib/' --include='/lib/**/' --include='/lib/**.mpy' \
     --include='/lib/**.py' \
     --exclude='*' \
-    "$ROOT/" "$DEST/"
+    "$ROOT/" "$STAGE/"
 
 if [ "$BENCH" = 1 ]; then
-    copy "$ROOT/tools/bench/code.py" "$DEST/code.py"
+    cp "$ROOT/tools/bench/code.py" "$STAGE/code.py"
 fi
+
+# -c compares contents, because FAT times are too coarse to trust. A failure
+# here is not the end: the comparison below says which files are wrong.
+STATUS=0
+rsync -rcv --inplace $DRY "$STAGE/" "$DEST/" || STATUS=1
 
 if [ -z "$DRY" ]; then
     list_metadata | while IFS= read -r file; do
@@ -67,4 +83,11 @@ if [ -z "$DRY" ]; then
         printf '%s\n' "$BEFORE" | grep -qxF -- "$file" || rm -f -- "$file"
     done
     sync
+    while IFS= read -r file; do
+        if ! cmp -s -- "$STAGE/$file" "$DEST/$file"; then
+            echo "differs on the drive: $file" >&2
+            STATUS=1
+        fi
+    done < <(cd "$STAGE" && find . -type f | sed 's|^\./||' | sort)
 fi
+exit "$STATUS"
