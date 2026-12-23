@@ -37,8 +37,11 @@ Outside November to April, River outlook and Best time to go out take the
 every-loop places of Snow report and Mountain comparison.
 
 A small amber dot in the bottom right corner means the data has missed three
-refreshes. After 12 hours it is too old to show, and the screen drops out until
-new data arrives. If Wi-Fi drops, the screens that only need the time keep
+refreshes, or is nine hours old. After 12 hours it is too old to show, and the
+screen drops out until new data arrives. A source that fails is tried again
+after 1, 2, 5 and 15 minutes, then every hour. If the internet is down, the
+panel tries once every five minutes and catches up within 20 minutes of its
+return. If Wi-Fi drops, the screens that only need the time keep
 going. Without Wi-Fi at power-up, only Aurora shows until the clock has been
 set.
 
@@ -235,6 +238,7 @@ It ends with `PASS`, or with `FAIL` and each reason. To pass, a run needs:
 - no gap of more than 12 minutes between status lines
 - no restarts, tracebacks or screen errors
 - free memory not steadily falling
+- free memory never below 500,000 bytes (about 1.9 million is normal)
 - every screen in season seen
 
 So let it run a little over 24 hours. A summary taken sooner says `FAIL` because
@@ -243,4 +247,6 @@ Leave Aurora off, and do not deploy while it runs.
 
 Memory counts as steadily falling when, leaving out the first hour, it drops by
 more than 1 KB an hour from the first hour to the last and in each half of the
-run by itself, so that a single step down is not taken for a leak.
+run by itself, so that a single step down is not taken for a leak. The second
+half of the run is also checked on its own, so that a leak that starts late is
+caught.
