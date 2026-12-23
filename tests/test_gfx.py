@@ -181,8 +181,9 @@ class LoadTests(unittest.TestCase):
             def fill_region(self, *args):
                 pass
 
-            def arrayblit(self, bitmap, data):
-                calls.append(data)
+            def arrayblit(self, bitmap, data, x1, y1, x2, y2):
+                # CircuitPython 9.1.1 rejects the call without all four.
+                calls.append((data, x1, y1, x2, y2))
                 for i, slot in enumerate(data):
                     bitmap[i % 128, i // 128] = slot
 
@@ -192,7 +193,7 @@ class LoadTests(unittest.TestCase):
             self.assertEqual(self.loaded(), self.SLOTS)
         finally:
             gfx.bitmaptools = saved
-        self.assertEqual(calls, [self.SLOTS])
+        self.assertEqual(calls, [(self.SLOTS, 0, 0, 128, 64)])
 
 
 class ColorTests(unittest.TestCase):

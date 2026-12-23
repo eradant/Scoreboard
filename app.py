@@ -162,7 +162,9 @@ class App:
             readings.append(None if age is None else
                             (now - age, self.store.stale(name, now),
                              self.store.expired(name, now)))
-        return timeutil.local(now)[:3], tuple(readings)
+        # The quarter hour, as ages and times of day change what is drawn.
+        return (timeutil.local(now)[:3], now // config.REDRAW_SECONDS,
+                tuple(readings))
 
     def _put_up(self, screen, now):
         """Draw a screen unless it is up already; False if it fails to."""

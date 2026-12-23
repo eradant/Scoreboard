@@ -239,14 +239,32 @@ class RiverTests(unittest.TestCase):
                          {"cfs": None, "ft": None, "temp_f": None, "at": None})
         self.assertEqual(data["14361500"]["cfs"], 1370)
 
-    def test_at_is_the_newest_reading_of_that_gauge(self):
+    def test_at_is_the_oldest_reading_kept_for_that_gauge(self):
         doc = fixture(river)
         reading(doc, "14361500", "00060")["time"] = "2026-12-23T00:00:00+00:00"
         reading(doc, "14361500", "00065")["time"] = "2026-12-23T01:00:00+00:00"
         reading(doc, "14361500", "00010")["time"] = "2026-12-23T00:30:00+00:00"
         data = parse(river, doc)
-        self.assertEqual(data["14361500"]["at"], NOW - 1800)
+        self.assertEqual(data["14361500"]["at"],
+                         timeutil.parse_iso("2026-12-23T00:00:00Z"))
         self.assertIsInstance(data["14361500"]["at"], int)
+
+    def test_a_field_over_3_hours_behind_its_gauge_is_dropped(self):
+        def flow_read_at(time):
+            doc = fixture(river)
+            reading(doc, "14361500", "00060")["time"] = time
+            reading(doc, "14361500", "00065")["time"] = "2026-12-23T01:00Z"
+            reading(doc, "14361500", "00010")["time"] = "2026-12-23T01:00Z"
+            return parse(river, doc)["14361500"]
+
+        kept = flow_read_at("2026-12-22T22:00Z")
+        self.assertEqual(kept["cfs"], 1370)
+        self.assertEqual(kept["at"], timeutil.parse_iso("2026-12-22T22:00Z"))
+        dropped = flow_read_at("2026-12-22T21:59Z")
+        self.assertIsNone(dropped["cfs"])
+        self.assertEqual(dropped["ft"], 1.29)
+        self.assertEqual(dropped["at"],
+                         timeutil.parse_iso("2026-12-23T01:00Z"))
 
     def test_reading_over_12_hours_behind_the_others_is_dropped(self):
         doc = fixture(river)

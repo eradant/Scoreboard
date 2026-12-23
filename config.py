@@ -86,6 +86,8 @@ WIFI_RETRY_SECONDS = 120
 TIME_KNOWN_EPOCH = 1767225600  # a clock before 2026 has not been set
 
 # Main loop.
+# The only screen there is gets redrawn this often, though nothing else changes.
+REDRAW_SECONDS = 15 * 60
 FRAME_SECONDS = 0.06  # about 16 frames a second
 # A screen's motion time starts over after this long, while it is still exact
 # in the board's single precision. Aurora comes round a whole number of times.

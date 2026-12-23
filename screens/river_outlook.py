@@ -26,19 +26,30 @@ def headline(forecast, current, now):
     """(word, cfs, epoch) for the next 72 hours.
 
     RISING gives the peak and FALLING the low; STEADY gives the current flow
-    and no time. A coming rise is reported even if a fall comes first.
+    and no time. A coming rise is reported even if a fall comes first. The
+    word is None, with the current flow, if there is no current flow or the
+    forecast has nothing for those hours.
     """
     ahead = [(cfs, epoch) for epoch, _, cfs in forecast
              if now <= epoch <= now + _AHEAD]
-    if ahead:
-        # In whole numbers, so that exactly 1.2 and 0.8 times count.
-        peak, at = max(ahead, key=lambda point: point[0])
-        if peak > current and peak * 5 >= current * 6:
-            return "RISING", peak, at
-        low, at = min(ahead, key=lambda point: point[0])
-        if low < current and low * 5 <= current * 4:
-            return "FALLING", low, at
+    if current is None or not ahead:
+        return None, current, None
+    # In whole numbers, so that exactly 1.2 and 0.8 times count.
+    peak, at = max(ahead, key=lambda point: point[0])
+    if peak > current and peak * 5 >= current * 6:
+        return "RISING", peak, at
+    low, at = min(ahead, key=lambda point: point[0])
+    if low < current and low * 5 <= current * 4:
+        return "FALLING", low, at
     return "STEADY", current, None
+
+
+def _first_ahead(forecast, now):
+    """The flow of the first point from now on, if it is within 12 hours."""
+    for epoch, _, cfs in forecast:  # oldest first
+        if epoch >= now:
+            return cfs if epoch - now <= config.EXPIRE_SECONDS else None
+    return None
 
 
 def _x(epoch, now):
@@ -76,31 +87,38 @@ def _day_labels(s, now):
             s.text(label, x, 59, gfx.DIM, 0, 0.5)
 
 
-def _chart(s, store, now, forecast, current):
-    """Measured flow as a solid line up to now, then the forecast dotted."""
+def _chart(s, store, now, forecast, measured, current):
+    """Measured flow as a solid line, then the forecast dotted from now."""
     past = [(_x(rivers.noon(now) - ago * timeutil.DAY, now), cfs)
             for ago, cfs in rivers.past_days(store, now, 3)]
-    past.append((_NOW_X, current))
-    future = [(_NOW_X, current)]
-    future += [(_x(epoch, now), cfs) for epoch, _, cfs in forecast
-               if epoch > now]
+    if measured is not None:
+        past.append((_NOW_X, measured))
+    future = [(_x(epoch, now), cfs) for epoch, _, cfs in forecast
+              if epoch > now]
+    if current is not None:
+        future.insert(0, (_NOW_X, current))
     # The scale takes in only what is on the panel.
-    row = rivers.chart(
-        [rivers.curve(past, 0)]
-        + [cfs for x, cfs in past + future if 0 <= x < gfx.WIDTH],
-        _BOTTOM, _RISE)
+    values = [cfs for x, cfs in past + future if 0 <= x < gfx.WIDTH]
+    if past:
+        values.append(rivers.curve(past, 0))
+    row = rivers.chart(values or [0], _BOTTOM, _RISE)
 
-    for x in range(max(0, math.ceil(past[0][0])), _NOW_X):
-        y = row(rivers.curve(past, x))
-        s.rect(x, y + 1, 1, _BOTTOM - y, _PAST_FILL)
-        s.px(x, y, gfx.ICE)
-    for x in range(_NOW_X, min(gfx.WIDTH, int(future[-1][0]) + 1)):
-        y = row(rivers.curve(future, x))
-        for j in range(y + 1, _BOTTOM + 1):
-            if (x + j) % 2:
-                s.px(x, j, _FUTURE_FILL)
-        if x % 3:
-            s.px(x, y, gfx.HOT)
+    # Neither line goes beyond its own first and last point.
+    if past:
+        for x in range(max(0, math.ceil(past[0][0])),
+                       min(_NOW_X, int(past[-1][0]) + 1)):
+            y = row(rivers.curve(past, x))
+            s.rect(x, y + 1, 1, _BOTTOM - y, _PAST_FILL)
+            s.px(x, y, gfx.ICE)
+    if future:
+        for x in range(max(_NOW_X, math.ceil(future[0][0])),
+                       min(gfx.WIDTH, int(future[-1][0]) + 1)):
+            y = row(rivers.curve(future, x))
+            for j in range(y + 1, _BOTTOM + 1):
+                if (x + j) % 2:
+                    s.px(x, j, _FUTURE_FILL)
+            if x % 3:
+                s.px(x, y, gfx.HOT)
 
     s.rect(_NOW_X, 30, 1, _BOTTOM + 1 - 30, _DIVIDER)
     s.text("NOW", _NOW_X, 59, gfx.DIM, 0, 0.5)
@@ -110,9 +128,10 @@ def _chart(s, store, now, forecast, current):
 def draw(s, store, now):
     s.clear()
     forecast = store.get("river_forecast")
-    current = rivers.reading(store, config.GRANTS_PASS, now)["cfs"]
+    measured = rivers.reading(store, config.GRANTS_PASS, now)["cfs"]
+    current = measured
     if current is None:
-        current = forecast[0][2]
+        current = _first_ahead(forecast, now)
     word, cfs, at = headline(forecast, current, now)
     when = ""
     if at is not None:
@@ -120,11 +139,11 @@ def draw(s, store, now):
         when = "%s %d %s" % (timeutil.WEEKDAYS[weekday], hour % 12 or 12,
                              "AM" if hour < 12 else "PM")
     rgb = gfx.HOT if word == "RISING" else gfx.ICE
-    s.text("ROGUE " + word, 3, 2, gfx.WHITE)
-    if word != "STEADY":
+    s.text("ROGUE " + word if word else "THE ROGUE", 3, 2, gfx.WHITE)
+    if word in ("RISING", "FALLING"):
         _arrow(s, word == "RISING", rgb)
     _number(s, cfs, when, rgb)
-    _chart(s, store, now, forecast, current)
+    _chart(s, store, now, forecast, measured, current)
 
 
 def tick(s, store, now, t):

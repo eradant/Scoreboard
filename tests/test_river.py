@@ -186,7 +186,13 @@ class HeadlineTests(unittest.TestCase):
 
     def test_only_the_next_72_hours_count(self):
         self.assertEqual(self.word([(72, 3000)])[0], "RISING")
-        self.assertEqual(self.word([(73, 3000), (-1, 10)])[0], "STEADY")
+        self.assertIsNone(self.word([(73, 3000), (-1, 10)])[0])
+
+    def test_no_forecast_ahead_or_no_flow_gives_no_word(self):
+        self.assertEqual(self.word([(-30, 500), (-1, 900)]),
+                         (None, 1000, None))
+        self.assertEqual(self.word([(20, 900)], current=None),
+                         (None, None, None))
 
     def test_no_flow_is_not_a_rise(self):
         self.assertEqual(self.word([(1, 0)], current=0)[0], "STEADY")
@@ -214,6 +220,49 @@ class OutlookTests(unittest.TestCase):
         store.put("river_forecast", forecast((0, 900), (30, 950)), NOW)
         self.assertEqual(strings(drawn(river_outlook, store))[:2],
                          ["ROGUE STEADY", "900"])
+
+    def outlook(self, *points, river=True):
+        store = fixture_store()
+        if not river:
+            store.put("river", store.get("river"), NOW - 13 * HOUR)
+        store.put("river_forecast", forecast(*points), NOW)
+        s = drawn(river_outlook, store)
+        assert_readable(self, s)
+        return s
+
+    def test_a_past_point_never_stands_in_for_the_current_flow(self):
+        found = strings(self.outlook((-6, 800), (5, 950), (30, 990),
+                                     river=False))
+        self.assertEqual(found[:3], ["ROGUE STEADY", "950", "CFS"])
+        for points in (((-6, 800), (13, 950)), ((-6, 800), (-1, 900))):
+            found = strings(self.outlook(*points, river=False))
+            self.assertEqual(found[:4], ["THE ROGUE", "--", "CFS", "NOW"])
+
+    def test_an_all_past_forecast_claims_nothing(self):
+        s = self.outlook((-30, 500), (-1, 900))
+        self.assertEqual(strings(s)[:4], ["THE ROGUE", "1,370", "CFS", "NOW"])
+        self.assertFalse([at for at in lit(s) if at[0] > 110 and at[1] < 10])
+        self.assertFalse([at for at, color in lit(s).items()
+                          if color == gfx.snap(gfx.HOT)])
+
+    def test_a_single_point_forecast(self):
+        self.assertEqual(strings(self.outlook((30, 2000)))[:4],
+                         ["ROGUE RISING", "2,000", "CFS", "WED 11 PM"])
+        self.assertEqual(strings(self.outlook((100, 2000)))[:2],
+                         ["THE ROGUE", "1,370"])
+        self.assertEqual(
+            strings(self.outlook((2, 900), river=False))[:2],
+            ["ROGUE STEADY", "900"])
+        self.assertEqual(
+            strings(self.outlook((-2, 900), river=False))[:2],
+            ["THE ROGUE", "--"])
+
+    def test_no_measured_line_is_drawn_past_the_last_measurement(self):
+        s = self.outlook((-1, 900), river=False)
+        solid = [x for (x, y), color in lit(s).items()
+                 if color == gfx.snap(0x0049B6)]
+        self.assertTrue(solid)
+        self.assertLess(max(solid), 12)  # yesterday noon
 
     def test_draws_from_the_forecast_alone(self):
         store = fixture_store()
@@ -264,6 +313,32 @@ class DownTheRogueTests(unittest.TestCase):
             self.assertEqual(found[3], "1,110")
         found = strings(drawn(down_the_rogue, river_store(cfs=None)))
         self.assertIn("APPLEGATE --", found)
+
+    def test_tributary_names_stay_whole_and_the_numbers_shorten(self):
+        def bottom(applegate, illinois):
+            store = fixture_store()
+            store.get("river")["14366000"]["cfs"] = applegate
+            store.get("river")["14377100"]["cfs"] = illinois
+            s = drawn(down_the_rogue, store)
+            left, right = sorted((b for b in s.boxes.values() if b[2] == 57),
+                                 key=lambda b: b[1])
+            self.assertTrue(left[1] >= 0 and right[3] <= 128)
+            self.assertGreaterEqual(right[1] - left[3], 3, (left, right))
+            return left[0], right[0]
+
+        self.assertEqual(bottom(147, 100000),
+                         ("APPLEGATE 147", "ILLINOIS 100,000"))
+        self.assertEqual(bottom(100000, 100000),
+                         ("APPLEGATE 100K", "ILLINOIS 100K"))
+        self.assertEqual(bottom(12345, 99949),
+                         ("APPLEGATE 12.3K", "ILLINOIS 99.9K"))
+        self.assertEqual(bottom(99999, 99950),
+                         ("APPLEGATE 100K", "ILLINOIS 100K"))
+        for flows in ((1, 1), (None, 100000), (100000, None), (999, 100000),
+                      (99999, 99999)):
+            for name, text in zip(("APPLEGATE ", "ILLINOIS "),
+                                  bottom(*flows)):
+                self.assertTrue(text.startswith(name), text)
 
     def widths(self, store):
         """Rows of river in the columns by the first and last gauges."""

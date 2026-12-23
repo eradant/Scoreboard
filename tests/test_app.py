@@ -18,8 +18,8 @@ import net
 from fakes import (FIXTURES, NOW, SETTINGS, Bitmap, Palette,
                    fixture_store)
 from rotation import Rotation
-from screens import aurora, clock, right_now
-from sources import home, river_week
+from screens import aurora, clock, down_the_rogue, right_now
+from sources import home, river, river_week
 from store import Store
 
 UNSET = 946684800  # a board that has just powered on
@@ -521,7 +521,7 @@ class ScreenFaultTests(unittest.TestCase):
 
 
 class SameScreenTests(unittest.TestCase):
-    def test_the_only_screen_is_not_redrawn_until_what_it_shows_changes(self):
+    def test_the_only_screen_is_redrawn_every_quarter_hour(self):
         rig = Rig(screens=(clock, aurora))
         rig.start()
         draws = []
@@ -533,12 +533,38 @@ class SameScreenTests(unittest.TestCase):
 
         with mock.patch.object(clock, "draw", draw):
             rig.network.up = False
-            rig.run(600)
-            self.assertEqual(draws, [])
-            rig.run(13 * 3600, 1)
-        # Once for stale, once for expired and once for the new day.
-        self.assertEqual(len(draws), 3, draws)
+            rig.run(3600)
+        # Once as each quarter hour begins and once for stale, at 45 minutes;
+        # not at every ten second turn.
+        self.assertEqual(len(draws), 5, draws)
+        for a, b in zip(draws, draws[1:]):
+            self.assertLessEqual(b - a, 910, draws)
         self.assertEqual(rig.screen, "clock")
+
+
+class AgeingTests(unittest.TestCase):
+    def test_a_lone_still_screen_blanks_a_gauge_that_grows_too_old(self):
+        rig = Rig(screens=(down_the_rogue, aurora), sources=(river,))
+        rig.device.set_epoch(NOW)
+        rig.network.up = False
+        data = rig.network.data.get("river")
+        data["14361500"]["at"] = NOW - 11 * 3600
+        rig.store.put("river", data, NOW)
+        texts = []
+        original = rig.surface.text
+
+        def text(s, *args):
+            texts.append(s)
+            return original(s, *args)
+
+        rig.surface.text = text
+        rig.start()
+        self.assertIn("1,370", texts)
+        rig.run(3600)
+        del texts[:]
+        rig.run(900)
+        self.assertIn("--", texts)
+        self.assertNotIn("1,370", texts)
 
 
 class MotionTests(unittest.TestCase):

@@ -92,7 +92,8 @@ class Surface:
         """Set every pixel from a bytearray of palette slots, row by row."""
         bitmap = self.bitmap
         if hasattr(bitmaptools, "arrayblit"):
-            bitmaptools.arrayblit(bitmap, slots)
+            # 9.1.1 requires all four corners; x2 and y2 are outside.
+            bitmaptools.arrayblit(bitmap, slots, 0, 0, WIDTH, HEIGHT)
             return
         at = 0
         for y in range(HEIGHT):

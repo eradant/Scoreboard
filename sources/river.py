@@ -1,7 +1,8 @@
 """Current flow, height and temperature at each Rogue River gauge.
 
-Each gauge's "at" is the epoch of its newest reading, so that screens can tell
-how old the values are.
+Each gauge's "at" is the epoch of the oldest value kept for it, so that screens
+can tell how old every value is. A field that has fallen behind the gauge's
+others, such as a flow that stopped while the temperature goes on, is None.
 """
 
 import config
@@ -15,6 +16,8 @@ _FIELDS = {"00060": "cfs", "00065": "ft", "00010": "temp_f"}
 # A gauge that has dropped out keeps reporting its last reading. Readings this
 # far behind the newest one in the reply are left out.
 _MAX_LAG = config.EXPIRE_SECONDS
+# How far a field may trail the newest one at the same gauge.
+_MAX_SPREAD = 3 * 3600
 
 
 def url(settings, now):
@@ -37,14 +40,24 @@ def parse(doc, settings):
     require(readings)
     newest_time = max(reading[0] for reading in readings)
 
+    latest = {}  # (gauge, field) -> (epoch, value)
+    for time, gauge, key, value in sorted(readings):  # so the newest stays
+        if newest_time - time <= _MAX_LAG:
+            latest[gauge, key] = (time, value)
+    gauge_newest = {}
+    for (gauge, _), (time, _) in latest.items():
+        gauge_newest[gauge] = max(time, gauge_newest.get(gauge, time))
+
     data = {gauge: dict.fromkeys(tuple(_FIELDS.values()) + ("at",))
             for gauge in config.GAUGES}
-    for time, gauge, key, value in sorted(readings):
-        if newest_time - time <= _MAX_LAG:
-            if key == "cfs":
-                value = int(round(value))
-            elif key == "temp_f":
-                value = value * 9 / 5 + 32  # USGS sends Celsius
-            data[gauge][key] = value
-            data[gauge]["at"] = time  # oldest first, so the newest stays
+    for (gauge, key), (time, value) in latest.items():
+        if gauge_newest[gauge] - time > _MAX_SPREAD:
+            continue
+        if key == "cfs":
+            value = int(round(value))
+        elif key == "temp_f":
+            value = value * 9 / 5 + 32  # USGS sends Celsius
+        data[gauge][key] = value
+        at = data[gauge]["at"]
+        data[gauge]["at"] = time if at is None else min(at, time)
     return data

@@ -54,11 +54,22 @@ def _gauge(s, name, cfs, x, above):
     s.text(text, left, 17 if above else 39, gfx.SUN)
 
 
+def _short(cfs):
+    """A flow in few characters: 999, 12.3K, 100K."""
+    if cfs is None or cfs < 1000:
+        return rivers.commas(cfs)
+    tenths = (cfs + 50) // 100  # of a thousand
+    if tenths < 1000:
+        return "%d.%dK" % (tenths // 10, tenths % 10)
+    return "%dK" % ((cfs + 500) // 1000)
+
+
 def _tributaries(s, applegate, illinois):
-    applegate, illinois = rivers.commas(applegate), rivers.commas(illinois)
-    left, right = "APPLEGATE " + applegate, "ILLINOIS " + illinois
-    if s.width(left, 0) + s.width(right, 0) > 120:  # both in flood
-        left, right = "APPLEG " + applegate, "ILLIN " + illinois
+    for number in (rivers.commas, _short):  # short if both are in flood
+        left = "APPLEGATE " + number(applegate)
+        right = "ILLINOIS " + number(illinois)
+        if s.width(left, 0) + s.width(right, 0) <= 120:  # 3 columns between
+            break
     s.text(left, 3, 57, gfx.ICE, 0)
     s.text(right, 126, 57, gfx.ICE, 0, 1)
 
