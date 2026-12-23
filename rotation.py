@@ -170,16 +170,19 @@ class Rotation:
                 return screen
         return None
 
-    def in_season(self, now):
+    def in_season(self, now, sources=None):
         """Names, sorted, of the screens that take turns at this time of year.
 
-        Alerts and Aurora are not among them. With now unknown (None), those
-        of every season.
+        Alerts and Aurora are not among them. Given the names of the sources
+        that can be used, neither is a screen that needs any other. With now
+        unknown (None), those of every season.
         """
         month = None if now is None else timeutil.local(now)[1]
         aside = self._config.ALERT_SCREENS + ("aurora",)
-        return sorted(name for name in self._screens
+        return sorted(name for name, screen in self._screens.items()
                       if name not in aside
+                      and (sources is None or all(
+                          source in sources for source in screen.NEEDS))
                       and (month is None or self._in_season(name, month)))
 
     def wanted(self, now):

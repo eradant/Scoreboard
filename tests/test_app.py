@@ -19,7 +19,7 @@ from fakes import (FIXTURES, NOW, SETTINGS, Bitmap, Palette,
                    fixture_store)
 from rotation import Rotation
 from screens import aurora, clock, down_the_rogue, right_now
-from sources import home, river, river_week
+from sources import home, river, river_week, roads
 from store import Store
 
 UNSET = 946684800  # a board that has just powered on
@@ -700,6 +700,20 @@ class StatusTests(unittest.TestCase):
         [line] = status(rig.start())
         self.assertEqual(rig.screen, "clock")
         self.assertEqual(line["missing"], "right_now,snowpack")
+
+    def test_a_screen_whose_source_cannot_be_used_is_not_missing(self):
+        needy = Faulty("road", None)
+        needy.NEEDS = ("roads",)
+        for settings, missing in ((SETTINGS, "right_now,road"),
+                                  ({"HOME_LAT": "42.43",
+                                    "HOME_LON": "-123.32"}, "right_now")):
+            rig = Rig(settings=settings,
+                      screens=(clock, right_now, needy, aurora),
+                      sources=(home, river_week, roads))
+            rig.network.up = False
+            rig.device.set_epoch(NOW)
+            [line] = status(rig.start())
+            self.assertEqual(line["missing"], missing)
 
     def test_a_line_even_if_start_up_failed(self):
         rig = Rig()

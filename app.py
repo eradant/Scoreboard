@@ -152,7 +152,9 @@ class App:
     def _report(self):
         """Print the status line and start counting again."""
         ms = self.device.ms()
-        missing = [name for name in self.rotation.in_season(self.now())
+        # A screen whose source lacks its setting can never be shown.
+        usable = tuple(source.NAME for source in self.sources)
+        missing = [name for name in self.rotation.in_season(self.now(), usable)
                    if name not in self._shown]
         line = ("status up_min=%d free=%d ok=%d failed=%d frame_ms=%d"
                 " shown=%d missing=%s" % (

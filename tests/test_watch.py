@@ -49,6 +49,21 @@ def summary(lines, minutes_after=1441):
         lines, START + datetime.timedelta(minutes=minutes_after))
 
 
+def verdict(text):
+    """"PASS", or the reasons under "FAIL:", from the end of a summary."""
+    lines = text.split("\n")
+    if lines[-1] == "PASS":
+        return "PASS"
+    return "\n".join(lines[lines.index("FAIL:") + 1:])
+
+
+def run_of(free, step=10):
+    """Status lines every step minutes; free(minutes) is the free memory."""
+    return ([status(0, free=free(0), reset="POWER_ON")]
+            + [status(m, free=free(m))
+               for m in range(step, 1441, step)])
+
+
 class SummaryTests(unittest.TestCase):
     def test_a_quiet_day(self):
         text = summary(a_day())
@@ -57,18 +72,20 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("last was 1 min ago", text)
         self.assertIn("Restarts seen: 0\n", text)
         self.assertIn("first 1800000, last 1800000, lowest 1800000", text)
-        self.assertIn("+0.0 KB an hour (steady)", text)
+        self.assertIn("+0.0 KB an hour, first hour median 1800000,"
+                      " last hour median 1800000 (steady)", text)
         self.assertIn("Downloads: 731 ok, 0 failed", text)
         self.assertIn("Failures by source: none", text)
         self.assertIn("Screen errors: none", text)
         self.assertIn("Tracebacks: 0", text)
         self.assertIn("Longest frame: 2300 ms", text)
         self.assertIn("Screens not yet shown: none", text)
+        self.assertEqual(verdict(text), "PASS")
 
     def test_missing_screens_are_those_of_the_last_line(self):
         lines = [status(0, reset="POWER_ON", missing="clock,smoke"),
                  status(10, missing="smoke")]
-        self.assertTrue(summary(lines).endswith("Screens not yet shown: smoke"))
+        self.assertIn("Screens not yet shown: smoke\n", summary(lines))
 
     def test_a_restart_shows_as_uptime_going_back(self):
         lines = [status(0, reset="POWER_ON"), status(10), status(20),
@@ -94,22 +111,70 @@ class SummaryTests(unittest.TestCase):
         lines = [status(0, up=300), status(10, up=310)]
         self.assertIn("Restarts seen: 0\n", summary(lines))
 
+    def test_a_restart_soon_after_a_start_up_line(self):
+        # Restarted three minutes in, and that start-up line was missed.
+        lines = [status(0, reset="POWER_ON"), status(13, up=10)]
+        self.assertIn("Restarts seen: 1", summary(lines))
+
+    def test_uptime_rounded_down_is_no_restart(self):
+        lines = [status(0, reset="POWER_ON"), status(11, up=10)]
+        self.assertIn("Restarts seen: 0\n", summary(lines))
+
+    def test_reset_pressed_once_the_watcher_is_running(self):
+        lines = ([stamped(0, "# port opened /dev/cu.usbmodem1"),
+                  status(2, up=300, missing="clock"),
+                  stamped(3, "fetch failed: river OSError"),
+                  status(4, up=0, reset="RESET_PIN")]
+                 + [status(m + 4, up=m) for m in range(10, 1441, 10)])
+        text = summary(lines, 1446)
+        self.assertIn("Restarts seen: 0\n", text)
+        self.assertIn("Hours covered: 24.0 (Dec 22 14:04", text)
+        self.assertIn("145 status lines", text)
+        self.assertEqual(verdict(text), "PASS")
+
+    def test_a_start_up_line_after_ten_minutes_is_a_restart(self):
+        lines = [status(0, up=300), status(10, up=310),
+                 status(15, up=0, reset="RESET_PIN")]
+        self.assertIn("Restarts seen: 1", summary(lines))
+
     def test_falling_memory(self):
         lines = [status(0, free=1900000, reset="POWER_ON")]
         lines += [status(m, free=1800000 - m * 100) for m in range(10, 601, 10)]
         text = summary(lines)
         self.assertIn("first 1900000, last 1740000, lowest 1740000", text)
-        # 6,000 bytes an hour; the start-up line is left out of the trend.
-        self.assertIn("-5.9 KB an hour (falling)", text)
+        # 6,000 bytes an hour; the first hour is left out of the trend.
+        self.assertIn("-5.9 KB an hour", text)
+        self.assertIn("(falling)", text)
 
     def test_the_trend_is_of_the_run_since_the_last_restart(self):
         lines = [status(0, free=900000), status(10, free=800000),
                  status(20, up=0, reset="SOFTWARE")]
-        lines += [status(m, up=m - 20) for m in range(30, 70, 10)]
+        lines += [status(m, up=m - 20) for m in range(30, 450, 10)]
         self.assertIn("(steady)", summary(lines))
 
-    def test_too_few_lines_for_a_trend(self):
+    def test_too_few_lines_for_a_trend_below_six_hours(self):
         self.assertIn("trend: too few lines", summary([status(0)]))
+        lines = [status(m, free=1900000 - m * 1000) for m in range(0, 360, 10)]
+        self.assertIn("trend: too few lines", summary(lines))
+
+    def test_one_step_is_not_a_leak(self):
+        for at in (70, 130, 400, 720, 730, 1100, 1390):
+            for size in (20000, 200000):
+                lines = run_of(lambda m: 1800000 - (size if m >= at else 0))
+                self.assertIn("(steady)", summary(lines), (at, size))
+        lines = run_of(lambda m: 1800000 - (20000 if m >= 200 else 0))[:43]
+        self.assertIn("(steady)", summary(lines))
+
+    def test_a_steady_leak_with_noise_is_falling(self):
+        lines = run_of(lambda m: 1800000 - m * 30 + (m % 7) * 500)
+        text = summary(lines)
+        self.assertIn("(falling)", text)
+        self.assertIn("first hour median", text)
+        self.assertIn("free memory is steadily falling", verdict(text))
+
+    def test_the_first_hour_is_left_out_of_the_trend(self):
+        lines = run_of(lambda m: 1800000 if m >= 60 else 1900000 - m * 1000)
+        self.assertIn("+0.0 KB an hour", summary(lines))
 
     def test_failures_errors_and_tracebacks(self):
         lines = a_day() + [
@@ -130,6 +195,48 @@ class SummaryTests(unittest.TestCase):
         text = summary([stamped(0, "# port opened /dev/cu.usbmodem1"), "",
                         "half a li"])
         self.assertIn("No status lines", text)
+        self.assertIn("no status lines", verdict(text))
+
+    def test_a_short_run_fails(self):
+        lines = a_day()[:20]
+        self.assertIn("3.1 hours covered, 24 needed",
+                      verdict(summary(lines, 191)))
+
+    def test_a_board_that_has_gone_quiet_fails(self):
+        text = summary(a_day(), 1453)
+        self.assertIn("no status line for the last 13 min",
+                      verdict(text))
+        self.assertEqual(verdict(summary(a_day(), 1452)), "PASS")
+
+    def test_a_run_stopped_on_purpose_can_be_summed_up_later(self):
+        lines = a_day() + [stamped(1445, "# watcher stopped")]
+        self.assertEqual(verdict(summary(lines, 9000)), "PASS")
+
+    def test_a_board_that_died_before_the_watcher_was_stopped(self):
+        lines = a_day() + [stamped(1500, "# watcher stopped")]
+        self.assertIn("no status line for the last 60 min",
+                      verdict(summary(lines, 1501)))
+
+    def test_a_gap_over_twelve_minutes_fails(self):
+        lines = a_day()
+        del lines[50]
+        self.assertIn("a gap of 20 min between status lines (limit 12)",
+                      verdict(summary(lines)))
+
+    def test_every_other_fault_is_named(self):
+        lines = a_day()[:-1] + [
+            stamped(7, "error: KeyError on smoke"),
+            stamped(8, "Traceback (most recent call last):"),
+            status(1440, up=5, missing="smoke")]
+        reasons = verdict(summary(lines))
+        self.assertIn("1 restart", reasons)
+        self.assertIn("1 traceback", reasons)
+        self.assertIn("1 screen error", reasons)
+        self.assertIn("screens not shown: smoke", reasons)
+
+    def test_failed_downloads_alone_do_not_fail_a_run(self):
+        lines = a_day() + [stamped(5, "fetch failed: river OSError")]
+        self.assertEqual(verdict(summary(lines)), "PASS")
 
     def test_reads_what_the_app_prints(self):
         from test_app import Rig
@@ -162,6 +269,16 @@ class LinesTests(unittest.TestCase):
         self.assertEqual(lines.feed(b"one\ntw"), ["one"])
         self.assertEqual(lines.feed(b"o\n\r\n"), ["two"])
 
+    def test_a_title_cut_off_does_not_swallow_what_follows(self):
+        lines = watch.Lines()
+        self.assertEqual(lines.feed(b"\x1b]0;cut off\r\n"), ["0;cut off"])
+        self.assertEqual(lines.feed(b"status one\r\n"), ["status one"])
+        self.assertEqual(lines.feed(self.TITLE + b"status two\r\n"),
+                         ["status two"])
+        self.assertEqual(lines.feed(b"\x1b]0;cut"), [])
+        self.assertEqual(lines.feed(b" off\r\nthree\r\n"),
+                         ["0;cut off", "three"])
+
     def test_bytes_that_are_not_text(self):
         self.assertEqual(watch.Lines().feed(b"a\xff\x00b\n"), ["a\ufffdb"])
 
@@ -191,6 +308,13 @@ class PortTests(unittest.TestCase):
         hub = node("IOUSBHostDevice", "Hub", other, board)
         self.assertEqual(watch.circuitpython_ports(plistlib.dumps([hub])),
                          ["/dev/cu.usbmodem1001"])
+
+    def test_a_listing_cut_short_is_no_board(self):
+        for listing in (b"<?xml version='1.0'?><plist><array><dict>",
+                        b"not a list at all"):
+            with mock.patch.object(watch.subprocess, "run") as run:
+                run.return_value.stdout = listing
+                self.assertEqual(watch.find_ports(), [], listing)
 
     def test_nothing_plugged_in(self):
         self.assertEqual(watch.circuitpython_ports(b""), [])
@@ -280,6 +404,19 @@ class CommandTests(unittest.TestCase):
                 watch.main(["--summary"])
         self.assertIn("watch-2.log", out.getvalue())
         self.assertIn("145 status lines", out.getvalue())
+
+    def test_stopping_the_watcher_is_noted_in_the_log(self):
+        def follow(port, emit, note):
+            emit("hello")
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(watch, "follow", follow), \
+                contextlib.redirect_stdout(io.StringIO()):
+            path = os.path.join(folder, "a.log")
+            watch.main(["--log", path])
+            with open(path) as f:
+                self.assertTrue(f.read().endswith(" # watcher stopped\n"))
 
     def test_summary_with_no_log_says_so(self):
         with tempfile.TemporaryDirectory() as folder, \

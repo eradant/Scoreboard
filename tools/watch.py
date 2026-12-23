@@ -10,27 +10,33 @@ echo off: nothing is ever sent to the board. It carries on when the board
 restarts or is unplugged, until stopped with Ctrl-C.
 
 Without --port it follows only a port that the Mac lists as CircuitPython's.
+--summary ends with PASS, or with FAIL and why, judged as a 24-hour run.
 """
 
 import argparse
 import collections
 import datetime
 import glob
+import math
 import os
 import plistlib
 import re
 import select
+import statistics
 import subprocess
 import sys
 import termios
 import time
+import xml.parsers.expat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG_DIR = os.path.join(ROOT, "build", "watch")
 
 _RETRY_SECONDS = 2
 # CircuitPython sets a window title, which holds the board's network address.
-_TITLE = re.compile(rb"\x1b\].*?(?:\x1b\\|\x07)", re.DOTALL)
+_TITLE = re.compile(rb"\x1b\][^\r\n]*?(?:\x1b\\|\x07)")
+# A title holds no newline, so one with a newline after it was cut off.
+_CUT_TITLE = re.compile(rb"\x1b\](?=[^\n]*\n)")
 _TITLE_END = re.compile(rb"^[^\x1b]*\x1b\\")  # one already under way
 _ESCAPE = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -44,7 +50,7 @@ class Lines:
         self._held = b""
 
     def feed(self, data):
-        held = _TITLE.sub(b"", self._held + data)
+        held = _CUT_TITLE.sub(b"", _TITLE.sub(b"", self._held + data))
         title = held.find(b"\x1b]")  # one that has not ended yet
         unfinished = b""
         if title >= 0:
@@ -91,8 +97,8 @@ def find_ports():
             ["ioreg", "-a", "-r", "-c", "IOUSBHostDevice", "-l"],
             capture_output=True, check=True).stdout
         return circuitpython_ports(listing)
-    except (OSError, subprocess.CalledProcessError,
-            plistlib.InvalidFileException):
+    except (OSError, subprocess.CalledProcessError, ValueError,
+            xml.parsers.expat.ExpatError):  # a listing that cannot be read
         return []
 
 
@@ -174,7 +180,16 @@ def follow(port, emit, note, find=find_ports, sleep=time.sleep):
 # The summary.
 
 _STATUS = "status "
-_GAP_SLACK_MINUTES = 5  # uptime may trail the Mac's clock by this much
+_STOPPED = "# watcher stopped"
+# What a run has to be to pass.
+_RUN_HOURS = 24
+_GAP_LIMIT_MINUTES = 12  # a line is due every ten
+# Uptime is in whole minutes, so it may trail the Mac's clock by this much.
+_UPTIME_SLACK_MINUTES = 2
+# Pressing the board's reset this soon after starting the watcher begins the run.
+_START_MINUTES = 10
+# Memory's trend: how long a run has to be to have one, and the rate that counts.
+_TREND_HOURS = 6
 _STEADY_BYTES_AN_HOUR = 1024
 
 
@@ -191,7 +206,9 @@ def _parse(lines):
 
 
 def _status(text):
-    """The values of a status line, or None if it was cut short."""
+    """The values of a status line, or None if it is not one or was cut short."""
+    if not text.startswith(_STATUS):
+        return None
     values = dict(part.split("=", 1) for part in text.split()[1:]
                   if "=" in part)
     try:
@@ -207,20 +224,37 @@ def _minutes(earlier, later):
     return (later - earlier).total_seconds() / 60
 
 
+def _from_the_start(entries):
+    """entries without the status lines from before the run began.
+
+    A start-up line in the first ten minutes of a log begins the run: whatever
+    the board was doing before then is not part of it.
+    """
+    earlier = None  # index of the last status line passed
+    cut = 0
+    for i, (when, text) in enumerate(entries):
+        if _minutes(entries[0][0], when) > _START_MINUTES:
+            break
+        values = _status(text)
+        if values:
+            if "reset" in values and earlier is not None:
+                cut = earlier + 1
+            earlier = i
+    return entries[cut:]
+
+
 def _restarted(before, after):
     """True if the board started again between two status lines."""
     (then, old), (now, new) = before, after
     return ("reset" in new or new["up_min"] < old["up_min"]
             # The start-up line was missed, and too little uptime has passed.
             or new["up_min"] - old["up_min"]
-            < _minutes(then, now) - _GAP_SLACK_MINUTES)
+            < _minutes(then, now) - _UPTIME_SLACK_MINUTES)
 
 
-def _trend(run):
-    """Free memory's change in bytes an hour, by least squares, or None."""
-    points = [(_minutes(run[0][0], when) / 60, values["free"])
-              for when, values in run if "reset" not in values]
-    if len(points) < 3:  # start-up uses more, so its line is left out
+def _slope(points):
+    """The change in y for each x, by least squares, or None."""
+    if len(points) < 3:
         return None
     mean_x = sum(x for x, _ in points) / len(points)
     mean_y = sum(y for _, y in points) / len(points)
@@ -230,22 +264,58 @@ def _trend(run):
     return sum((x - mean_x) * (y - mean_y) for x, y in points) / spread
 
 
+def _trend(run):
+    """(bytes an hour, first hour's median, last hour's, word) of free memory,
+    or None for a run too short or too thin to say.
+
+    The first hour, while things settle, is left out. It is "falling" only if
+    the medians fell and so did each half of the run by itself: a single step
+    down, however big, leaves one half level.
+    """
+    start = run[0][0]
+    if _minutes(start, run[-1][0]) < _TREND_HOURS * 60:
+        return None
+    points = [(_minutes(start, when) / 60, values["free"])
+              for when, values in run if _minutes(start, when) >= 60]
+    if not points:
+        return None
+    begin, end = points[0][0], points[-1][0]
+    middle = (begin + end) / 2
+    slopes = [_slope(points),
+              _slope([p for p in points if p[0] <= middle]),
+              _slope([p for p in points if p[0] > middle])]
+    if None in slopes:
+        return None
+    first = statistics.median(y for x, y in points if x < begin + 1)
+    last = statistics.median(y for x, y in points if x > end - 1)
+    limit = -_STEADY_BYTES_AN_HOUR
+    if (all(slope < limit for slope in slopes)
+            and last - first < limit * (end - begin - 1)):
+        word = "falling"
+    else:
+        word = "rising" if slopes[0] > _STEADY_BYTES_AN_HOUR else "steady"
+    return slopes[0], first, last, word
+
+
 def _counted(things):
     return ", ".join("%s %d" % item
                      for item in collections.Counter(things).most_common()
                      ) or "none"
 
 
+def _several(count, thing):
+    return "%d %s%s" % (count, thing, "" if count == 1 else "s")
+
+
 def summarize(lines, now):
     """The summary of a log's lines, as text. now is an aware datetime."""
-    entries = _parse(lines)
+    entries = _from_the_start(_parse(lines))
     statuses = []  # (time, values)
     failures, errors, tracebacks = [], [], 0
     for when, text in entries:
-        if text.startswith(_STATUS):
-            values = _status(text)
-            if values:
-                statuses.append((when, values))
+        values = _status(text)
+        if values:
+            statuses.append((when, values))
         elif text.startswith("fetch failed: "):
             failures.append(text.split()[2])
         elif text.startswith("wifi connect failed"):
@@ -256,10 +326,13 @@ def summarize(lines, now):
             tracebacks += 1
     if not statuses:
         return ("No status lines. The board prints one at start-up and one"
-                " every ten minutes.\nTracebacks: %d" % tracebacks)
+                " every ten minutes.\nTracebacks: %d\nFAIL:\n"
+                "  no status lines" % tracebacks)
 
     first, last = statuses[0][0], statuses[-1][0]
-    gaps = [_minutes(a[0], b[0]) for a, b in zip(statuses, statuses[1:])]
+    hours = _minutes(first, last) / 60
+    gap = max((_minutes(a[0], b[0])
+               for a, b in zip(statuses, statuses[1:])), default=0)
     restarts = []
     run_from = 0  # index of the first line since the last restart
     for i in range(1, len(statuses)):
@@ -272,26 +345,47 @@ def summarize(lines, now):
                 values.get("reset", "not seen")))
 
     free = [values["free"] for _, values in statuses]
-    slope = _trend(statuses[run_from:])
-    if slope is None:
-        trend = "too few lines"
-    else:
-        word = ("falling" if slope < -_STEADY_BYTES_AN_HOUR else
-                "rising" if slope > _STEADY_BYTES_AN_HOUR else "steady")
-        trend = "%+.1f KB an hour (%s)" % (slope / 1024, word)
+    trend = _trend(statuses[run_from:])
+    missing = statuses[-1][1]["missing"]
+    # A run ended on purpose is judged as it stood then, not as of now.
+    stopped = entries[-1][1] == _STOPPED
+    quiet = _minutes(last, entries[-1][0] if stopped else now)
+
+    reasons = []
+    if hours < _RUN_HOURS:
+        reasons.append("%.1f hours covered, %d needed"
+                       % (math.floor(hours * 10) / 10, _RUN_HOURS))
+    if quiet > _GAP_LIMIT_MINUTES:
+        reasons.append("no status line for the last %d min" % quiet)
+    if gap > _GAP_LIMIT_MINUTES:
+        reasons.append("a gap of %d min between status lines (limit %d)"
+                       % (gap, _GAP_LIMIT_MINUTES))
+    if restarts:
+        reasons.append(_several(len(restarts), "restart"))
+    if tracebacks:
+        reasons.append(_several(tracebacks, "traceback"))
+    if errors:
+        reasons.append(_several(len(errors), "screen error"))
+    if trend is None:
+        reasons.append("too few lines to tell the memory trend")
+    elif trend[3] == "falling":
+        reasons.append("free memory is steadily falling")
+    if missing != "none":
+        reasons.append("screens not shown: " + missing)
 
     return "\n".join([
         "Hours covered: %.1f (%s to %s)" % (
-            _minutes(first, last) / 60, first.strftime("%b %d %H:%M"),
+            hours, first.strftime("%b %d %H:%M"),
             last.strftime("%b %d %H:%M")),
         "  %d status lines, longest gap %d min, last was %d min ago" % (
-            len(statuses), round(max(gaps, default=0)),
-            round(_minutes(last, now))),
+            len(statuses), round(gap), round(_minutes(last, now))),
         "Restarts seen: %d" % len(restarts),
     ] + restarts + [
         "Free memory: first %d, last %d, lowest %d" % (
             free[0], free[-1], min(free)),
-        "  trend: " + trend,
+        "  trend: " + ("too few lines" if trend is None else
+                       "%+.1f KB an hour, first hour median %d, last hour"
+                       " median %d (%s)" % ((trend[0] / 1024,) + trend[1:])),
         "Downloads: %d ok, %d failed" % (
             sum(values["ok"] for _, values in statuses),
             sum(values["failed"] for _, values in statuses)),
@@ -300,8 +394,9 @@ def summarize(lines, now):
         "Tracebacks: %d" % tracebacks,
         "Longest frame: %d ms" % max(values["frame_ms"]
                                      for _, values in statuses),
-        "Screens not yet shown: %s" % statuses[-1][1]["missing"],
-    ])
+        "Screens not yet shown: " + missing,
+    ] + (["FAIL:"] + ["  " + reason for reason in reasons]
+         if reasons else ["PASS"]))
 
 
 def _now():
@@ -345,7 +440,7 @@ def main(args):
         try:
             follow(options.port, emit, lambda text: emit("# " + text))
         except KeyboardInterrupt:
-            pass
+            emit(_STOPPED)
 
 
 if __name__ == "__main__":
