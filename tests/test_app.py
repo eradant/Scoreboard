@@ -33,6 +33,13 @@ class Device:
         self.lights = []
         self.frames = 0
         self.restarts = []  # seconds at which restart() was asked for
+        self.free = 1900000
+
+    def free_memory(self):
+        return self.free
+
+    def reset_reason(self):
+        return "POWER_ON"
 
     def button(self):
         return self.keys.pop(0) if self.keys else None
@@ -628,6 +635,89 @@ class MotionTests(unittest.TestCase):
         self.assertTrue(times)
         for t in times:
             self.assertTrue(0 <= t < config.MOTION_WRAP_MS / 1000, t)
+
+
+def status(out):
+    """The status lines of what was printed, each as {name: value}."""
+    return [dict(part.split("=", 1) for part in line.split()[1:])
+            for line in out.splitlines() if line.startswith("status ")]
+
+
+class StatusTests(unittest.TestCase):
+    def test_a_line_at_start_up(self):
+        rig = Rig()
+        out = rig.start()
+        self.assertEqual(out, "status up_min=0 free=1900000 ok=1 failed=0"
+                              " frame_ms=0 shown=1 missing=clock"
+                              " reset=POWER_ON\n")
+
+    def test_then_one_every_ten_minutes_with_what_happened_since(self):
+        rig = Rig()
+        rig.start()
+        self.assertEqual(status(rig.run(590)), [])
+        rig.device.free = 1800000
+        [first] = status(rig.run(20))
+        self.assertEqual(first["up_min"], "10")
+        self.assertEqual(first["free"], "1800000")
+        self.assertEqual((first["shown"], first["missing"]), ("2", "none"))
+        self.assertNotIn("reset", first)
+        rig.network.failing = {"home"}
+        lines = status(rig.run(1200))
+        self.assertEqual([line["up_min"] for line in lines], ["20", "30"])
+        # home fell due in this stretch and failed, then was tried again.
+        self.assertEqual(lines[0]["ok"], "0")
+        self.assertGreater(int(lines[0]["failed"]), 0)
+
+    def test_the_counts_start_again_after_each_line(self):
+        rig = Rig()
+        rig.start()
+        [first] = status(rig.run(605))
+        [second] = status(rig.run(600))
+        # One refresh of home, at about 17 minutes.
+        self.assertEqual((first["ok"], second["ok"]), ("0", "1"))
+
+    def test_the_longest_frame_since_the_last_line(self):
+        rig = Rig()
+        rig.start()
+
+        def slow(*args):
+            rig.device.seconds += 3.5
+
+        with mock.patch.object(right_now, "tick", slow):
+            rig.run(1)
+        [first] = status(rig.run(605))
+        [second] = status(rig.run(600))
+        self.assertEqual(first["frame_ms"], "3500")
+        # Only the download of home, which takes two seconds.
+        self.assertEqual(second["frame_ms"], "2000")
+
+    def test_missing_names_only_screens_that_take_turns_in_season(self):
+        screens = (clock, right_now, aurora, Faulty("wildfire", None),
+                   Faulty("snowpack", None), Faulty("smoke_alert", None))
+        rig = Rig(screens=screens)
+        rig.network.up = False
+        rig.device.set_epoch(NOW)  # December
+        [line] = status(rig.start())
+        self.assertEqual(rig.screen, "clock")
+        self.assertEqual(line["missing"], "right_now,snowpack")
+
+    def test_a_line_even_if_start_up_failed(self):
+        rig = Rig()
+        out = io.StringIO()
+        with mock.patch.object(rig.rotation, "prepare",
+                               side_effect=MemoryError):
+            with contextlib.redirect_stdout(out):
+                with self.assertRaises(MemoryError):
+                    rig.app.start()
+        [line] = status(out.getvalue())
+        self.assertEqual(line["reset"], "POWER_ON")
+
+    def test_nothing_private_in_it(self):
+        rig = Rig()
+        out = rig.start() + rig.run(1300)
+        self.assertEqual(len(status(out)), 3)
+        for secret in SETTINGS.values():
+            self.assertNotIn(secret, out)
 
 
 if __name__ == "__main__":

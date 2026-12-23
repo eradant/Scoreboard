@@ -1,5 +1,6 @@
 """The MatrixPortal S3: the panel, the two buttons and the status light."""
 
+import gc
 import time
 
 import board
@@ -75,6 +76,16 @@ class Device:
 
     def epoch(self):
         return int(time.time())
+
+    def free_memory(self):
+        """Bytes free once the garbage has been collected."""
+        gc.collect()
+        return gc.mem_free()
+
+    def reset_reason(self):
+        """Why the board last started, such as "POWER_ON" or "SOFTWARE"."""
+        # Printed whole it reads "microcontroller.ResetReason.POWER_ON".
+        return str(microcontroller.cpu.reset_reason).split(".")[-1]
 
     def restart(self):
         time.sleep(5)

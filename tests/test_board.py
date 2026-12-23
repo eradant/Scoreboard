@@ -6,6 +6,7 @@ board-only file fails here and not on the panel.
 
 import ast
 import contextlib
+import gc
 import io
 import json
 import os
@@ -174,7 +175,10 @@ class Board:
                                     FramebufferDisplay=Display),
             "keypad": module("keypad", Keys=Keys),
             "neopixel": module("neopixel", NeoPixel=NeoPixel),
-            "microcontroller": module("microcontroller", reset=reset),
+            "microcontroller": module(
+                "microcontroller", reset=reset,
+                cpu=types.SimpleNamespace(
+                    reset_reason="microcontroller.ResetReason.POWER_ON")),
             "wifi": module("wifi", radio=Radio()),
             "rtc": module("rtc", RTC=RTC),
             "adafruit_requests": module("adafruit_requests", Session=Session),
@@ -190,6 +194,7 @@ class Board:
         patches = (
             mock.patch.dict(sys.modules, self.modules()),
             mock.patch.object(os, "getenv", secrets.get),
+            mock.patch.object(gc, "mem_free", lambda: 1234567, create=True),
             mock.patch.object(time, "sleep", self.sleep),
             mock.patch.object(time, "time",
                               lambda: self.epoch + int(self.seconds)),
@@ -217,7 +222,9 @@ class BoardTests(unittest.TestCase):
     def test_code_py_runs_through_screens_and_buttons(self):
         board = Board(60, presses=((15, 0), (20, 1), (40, 1)))
         out = board.run()
-        self.assertEqual(out, "")
+        self.assertRegex(
+            out, r"^status up_min=0 free=1234567 ok=11 failed=0 frame_ms=0"
+                 r" shown=1 missing=\S+ reset=POWER_ON\n$")
         self.assertGreater(board.refreshes, 500)  # about 15 to 20 a second
         self.assertEqual(board.presses, [])
         # At start up, each once: home, air, passes, three river and five
@@ -242,7 +249,8 @@ class BoardTests(unittest.TestCase):
         board = Board(30)
         out = board.run(secrets={"CIRCUITPY_WIFI_SSID": "test-network",
                                  "CIRCUITPY_WIFI_PASSWORD": "test-password"})
-        self.assertEqual(out, "")
+        self.assertEqual([line.split()[0] for line in out.splitlines()],
+                         ["status"])
         self.assertEqual(len(board.requests), 8)  # home needs coordinates
 
     def test_every_screen_module_is_registered(self):

@@ -70,6 +70,12 @@ def refresh(s, now):
         s.put(name, s.get(name), now)
 
 
+def errors(out):
+    """What was printed, the status lines aside."""
+    return [line for line in out.splitlines()
+            if not line.startswith("status ")]
+
+
 def rotation(screens=ROTATING + ALERTS + (aurora,)):
     return Rotation(config, screens)
 
@@ -332,7 +338,7 @@ class AppTests(unittest.TestCase):
         with mock.patch.object(smoke_alert, "draw",
                                side_effect=KeyError("secret")):
             out = rig.start()
-        self.assertEqual(out, "error: KeyError on smoke_alert\n")
+        self.assertEqual(errors(out), ["error: KeyError on smoke_alert"])
         self.assertIn(rig.screen, ("clock", "right_now"))
         self.assertEqual(rig.app._strikes["smoke_alert"][0], 1)
 
@@ -342,7 +348,7 @@ class AppTests(unittest.TestCase):
                                side_effect=KeyError("secret")) as subjects:
             out = rig.start() + rig.run(600)
         self.assertEqual(subjects.call_count, config.SCREEN_STRIKES)
-        self.assertEqual(out, "error: KeyError on smoke_alert\n"
+        self.assertEqual(errors(out), ["error: KeyError on smoke_alert"]
                          * config.SCREEN_STRIKES)
         self.assertIn(rig.screen, ("clock", "right_now"))
         self.assertEqual(rig.device.restarts, [])

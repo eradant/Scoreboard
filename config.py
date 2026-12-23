@@ -91,6 +91,7 @@ RESTART_UPTIME_SECONDS = 3600
 WIFI_TIMEOUT = 5  # for one attempt to join
 WIFI_RETRY_SECONDS = 120
 TIME_KNOWN_EPOCH = 1767225600  # a clock before 2026 has not been set
+STATUS_SECONDS = 600  # between the status lines on the serial port
 
 # Main loop.
 # The only screen there is gets redrawn this often, though nothing else changes.

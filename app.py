@@ -1,8 +1,12 @@
 """The main loop: what to draw, when to download and what to do on failure.
 
 The hardware and the network are handed in, so that all of this runs on the Mac.
-device gives button(), show(), light(state), ms(),
-sleep(seconds), epoch() and restart(). network is the net module or a stand-in.
+device gives button(), show(), light(state), ms(), sleep(seconds), epoch(),
+restart(), free_memory() and reset_reason(). network is the net module or a
+stand-in.
+
+A status line is printed at start-up and every ten minutes after, for
+tools/watch.py to read. Nothing private goes in it.
 """
 
 import gc
@@ -33,6 +37,12 @@ class App:
         self._booted_at = device.ms()
         self._seen = None  # what the panel's picture was drawn from
         self._strikes = {}  # screen name -> (failed turns running, ms)
+        self._shown = set()  # names of the screens put up since start-up
+        self._reported_at = None  # ms of the last status line
+        # Since the last status line:
+        self._ok = 0  # downloads
+        self._failed = 0
+        self._longest_ms = 0  # the longest one frame has taken
 
     def now(self):
         """The epoch, or None while the clock has not been set."""
@@ -60,6 +70,7 @@ class App:
             data = self.network.fetch(source, self.store.settings)
         except net.FetchError as error:
             print("fetch failed:", source.NAME, error)
+            self._failed += 1
             self.device.light("error")
             epoch = self.device.epoch()
             self.store.tried(source.NAME, epoch)
@@ -76,6 +87,7 @@ class App:
                 self.network.reconnect()
                 self._joined_at = None  # join again straight away
             return
+        self._ok += 1
         self.store.put(source.NAME, data, self.device.epoch())
         self.health.ok()
         self.device.light("off")
@@ -121,6 +133,13 @@ class App:
         self._swept_at = self.device.ms()
 
     def start(self):
+        """Show LOADING, fetch everything and put up the first screen."""
+        try:
+            self._start()
+        finally:  # the reset reason is wanted even if this failed
+            self._report()
+
+    def _start(self):
         s = self.surface
         s.clear()
         s.text("LOADING", 64, 28, gfx.WHITE, 1, 0.5)
@@ -129,6 +148,22 @@ class App:
         if self._join():
             self._sweep()
         self.change()
+
+    def _report(self):
+        """Print the status line and start counting again."""
+        ms = self.device.ms()
+        missing = [name for name in self.rotation.in_season(self.now())
+                   if name not in self._shown]
+        line = ("status up_min=%d free=%d ok=%d failed=%d frame_ms=%d"
+                " shown=%d missing=%s" % (
+                    (ms - self._booted_at) // 60000, self.device.free_memory(),
+                    self._ok, self._failed, self._longest_ms,
+                    len(self._shown), ",".join(missing) or "none"))
+        if self._reported_at is None:  # why the board started, once
+            line += " reset=" + self.device.reset_reason()
+        print(line)
+        self._reported_at = ms
+        self._ok = self._failed = self._longest_ms = 0
 
     def _mark_stale(self, screen, now):
         names = screen.NEEDS + getattr(screen, "USES", ())
@@ -186,6 +221,7 @@ class App:
                 raise  # there is nothing to stand in for it
             self._strike(screen, error)
             return False
+        self._shown.add(screen.NAME)
         self._seen = looks
         self._drawn_at = None  # its motion has yet to start
         if now is not None:
@@ -270,7 +306,17 @@ class App:
                 self._fetch(source)
 
     def step(self):
-        """One frame: a button press, a change of screen or a bit of motion."""
+        """One frame, timed, then the status line if it is due."""
+        began = self.device.ms()
+        self._frame()
+        ms = self.device.ms()
+        self._longest_ms = max(self._longest_ms, ms - began)
+        since = self._booted_at if self._reported_at is None else self._reported_at
+        if ms - since >= config.STATUS_SECONDS * 1000:
+            self._report()
+
+    def _frame(self):
+        """A button press, a change of screen or a bit of motion."""
         key = self.device.button()
         if key is not None:
             press = (self.rotation.press_up if key == "up"
