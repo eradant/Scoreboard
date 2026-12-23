@@ -38,7 +38,9 @@ every-loop places of Snow report and Mountain comparison.
 
 A small amber dot in the bottom right corner means the data has missed three
 refreshes. After 12 hours it is too old to show, and the screen drops out until
-new data arrives. Without Wi-Fi the screens that only need the time keep going.
+new data arrives. If Wi-Fi drops, the screens that only need the time keep
+going. Without Wi-Fi at power-up, only Aurora shows until the clock has been
+set.
 
 Road to the mountain takes turns between Siskiyou Summit (I-5 southbound, the
 way to Mt Shasta) and the Mt Ashland ski road. The reports are Oregon's, so
@@ -99,6 +101,11 @@ To extend or correct the tables:
 
 ## Setting up
 
+Run the commands in this file in Terminal, from the project folder (type `cd`,
+a space, drag the folder into the window and press Return). A new Mac may ask to
+install the Command Line Tools the first time; let it, then run the command
+again.
+
 The panel reads `settings.toml` from the `CIRCUITPY` drive. Start from
 `settings.example.toml`. If the board has no `settings.toml` yet:
 
@@ -111,11 +118,10 @@ Then edit the copy on the drive:
   Without them Right now, Next 24 hours, Best time to go out, Smoke and air
   and Wildfire watch are left out, Night sky has no station passes, and sunrise
   and sunset are worked out for a public river gauge instead.
-- `TRIPCHECK_KEY`: the key for Road to the mountain. It is free: sign up for
-  the TripCheck API on the Oregon Department of Transportation's developer
-  portal, subscribe to its data, and copy your subscription key here. Without
-  it the screen is left out, and the status line counts `road` as missing from
-  November to April.
+- `TRIPCHECK_KEY`: the key for Road to the mountain. It is free. Sign up at
+  <https://apiportal.odot.state.or.us>, subscribe to the product "TripCheck Data
+  API" and copy your subscription key here. The public page about it is
+  <https://tripcheck.com/Pages/API>. Without a key the screen is left out.
 
 **Never commit `settings.toml`.** It holds the Wi-Fi password, your key and
 your location, and this repository is public. git ignores it, and deploying
@@ -199,24 +205,42 @@ minutes:
 | `ok`, `failed` | Downloads since the last line |
 | `frame_ms` | The longest single frame since the last line, downloads included |
 | `shown` | Different screens shown since start-up |
-| `missing` | In-season screens not shown yet |
+| `missing` | In-season screens not shown yet, leaving out any that lack a setting |
 | `reset` | In the first line only: why the board started |
 
-To record a run, leave the board plugged into the Mac and run:
+To record a run, leave the board plugged into the Mac, keep the Mac on power
+with its lid open, and run:
 
     caffeinate -i tools/watch.py
 
-Start it, then press the board's reset button, so that the log has the first
-line with the reason for the start.
-`caffeinate -i` stops the Mac from sleeping. The log goes to `build/watch/`.
-The watcher sends nothing to the board, carries on if it restarts or is
-unplugged, and stops with Ctrl-C. Close any other serial monitor first. It finds
-the board by itself; `--port /dev/cu.usbmodemXXXX` picks one by hand, and
-`--log FILE` adds to an earlier log.
+`caffeinate -i` stops the Mac from going to sleep when idle. It does not stop
+the sleep that closing the lid causes. The watcher sends nothing to the board,
+carries on if the board restarts or is unplugged, and stops with Ctrl-C. Close
+any other serial monitor first. It finds the board by itself;
+`--port /dev/cu.usbmodemXXXX` picks one by hand. The log goes to
+`build/watch/`, and `--log FILE` adds to an earlier one.
+
+Within ten minutes of starting it, press the board's reset button. The run then
+begins at that start-up, with the reason for it in the log, and the reset is not
+counted as a restart.
 
 To sum up the newest log, during the run or after it:
 
     tools/watch.py --summary
 
-A 24-hour run passes with no restarts, free memory not steadily falling and no
-screens missing. Leave Aurora off, and do not deploy while it runs.
+It ends with `PASS`, or with `FAIL` and each reason. To pass, a run needs:
+
+- at least 24 hours between the first status line and the last
+- a status line within 12 minutes of now, or of the watcher being stopped
+- no gap of more than 12 minutes between status lines
+- no restarts, tracebacks or screen errors
+- free memory not steadily falling
+- every screen in season seen
+
+So let it run a little over 24 hours. A summary taken sooner says `FAIL` because
+the run is still short, which is expected. Failed downloads are listed but do not fail a run.
+Leave Aurora off, and do not deploy while it runs.
+
+Memory counts as steadily falling when, leaving out the first hour, it drops by
+more than 1 KB an hour from the first hour to the last and in each half of the
+run by itself, so that a single step down is not taken for a leak.
