@@ -86,7 +86,7 @@ All free. "No key" means nothing to sign up for.
 - Once data is three refreshes old, or 9 hours if that comes first, the screen shows a small amber dot. After 12 hours the screen drops out of rotation. No data at all means it is skipped.
 - Data that seems to come from more than five minutes in the future, after the clock was wrong, counts as expired.
 - Without Wi-Fi: Clock, Sun and moon, Next sky event and Aurora keep running once the time has been set. Until then, only Aurora runs.
-- The clock is set from the replies. Once it is set, a time more than a day off is believed only if the next reply agrees.
+- The clock is set from the replies. Once it is set, a time more than five minutes off is believed only if the next reply agrees.
 - Road to the mountain stays out of rotation without a key. It covers only Siskiyou Summit and the Mt Ashland road, and says OLD REPORT once a report has run out or is 12 hours old.
 - **One broken source** is tried again after 1, 2, 5 and 15 minutes, then every 60. If the service says it is asked too often, the wait is at least that source's refresh time.
 - **An outage** is three sources failing in a row, from at least two services, with no success between. Then any one source is tried every 5 minutes, and the network is reset at most every 15. After the first success everything due is fetched within 20 minutes.

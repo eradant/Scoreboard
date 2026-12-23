@@ -14,6 +14,7 @@ import timeutil
 _HEADERS = {"User-Agent": "curl/8.7.1"}
 _NEVER = 1000000000  # how overdue a source is that has no data
 _AGREE_SECONDS = 300  # two replies this close give the same time
+_DOUBT_SECONDS = 300  # a date further off than this needs a second reply
 
 _session = None
 _pool = None
@@ -87,8 +88,9 @@ def _new_connection():
 def _set_clock(headers):
     """Set the clock from a reply's Date header, if it can be read.
 
-    Once the clock is set, a date more than a day away from it is believed
-    only if the next reply says the same.
+    Once the clock is set, a date more than five minutes away from it is
+    believed only if the next reply says the same: one server whose clock is
+    wrong must not move it.
     """
     global _doubted
     import rtc
@@ -98,7 +100,7 @@ def _set_clock(headers):
                 epoch, now = timeutil.parse_http_date(value), int(time.time())
                 ahead = epoch - now
                 if (now >= config.TIME_KNOWN_EPOCH
-                        and abs(ahead) > timeutil.DAY
+                        and abs(ahead) > _DOUBT_SECONDS
                         and (_doubted is None
                              or abs(ahead - _doubted) > _AGREE_SECONDS)):
                     _doubted = ahead

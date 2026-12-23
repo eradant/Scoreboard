@@ -237,13 +237,19 @@ class ClockTests(unittest.TestCase):
         self.fetch(NOW)
         self.assertEqual(self.clock, NOW)
 
-    def test_a_set_clock_is_corrected_by_up_to_a_day(self):
-        self.fetch(NOW + 86400)
-        self.assertEqual(self.clock, NOW + 86400)
+    def test_a_set_clock_is_corrected_by_up_to_five_minutes(self):
+        self.fetch(NOW + 300)
+        self.assertEqual(self.clock, NOW + 300)
         self.fetch(NOW)
         self.assertEqual(self.clock, NOW)
 
-    def test_a_date_over_a_day_off_needs_the_next_reply_to_agree(self):
+    def test_one_server_whose_clock_is_wrong_never_moves_the_clock(self):
+        for off in (1200, 7200, -7200, 80000):
+            for date in (NOW + off, NOW, NOW + off, NOW):
+                self.fetch(date)
+                self.assertEqual(self.clock, NOW)
+
+    def test_a_date_far_off_needs_the_next_reply_to_agree(self):
         far = NOW + 400 * 86400
         self.fetch(far)
         self.assertEqual(self.clock, NOW)
