@@ -1,0 +1,236 @@
+import importlib
+import math
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(ROOT)
+sys.path.append(os.path.join(ROOT, "tools"))
+
+import gfx
+import timeutil
+from fakes import NOW, Bitmap, Palette, fixture_store
+
+SCREENS = [importlib.import_module("screens." + name[:-3])
+           for name in sorted(os.listdir(os.path.join(ROOT, "screens")))
+           if name.endswith(".py") and name != "__init__.py"]
+NOON = timeutil.parse_iso("2026-12-22T20:00")  # 12 noon Pacific
+
+
+class Recorder(gfx.Surface):
+    """A surface that notes where each piece of text went."""
+
+    def __init__(self):
+        self.boxes = {}  # (x, y) asked for -> (string, left, top, right, bottom)
+        super().__init__(Bitmap(128, 64, 256), Palette(256))
+
+    def text(self, s, x, y, rgb, size=1, align=0):
+        width = super().text(s, x, y, rgb, size, align)
+        left = math.floor(x - width * align + 0.5)
+        height = 7 * size if size else 5
+        self.boxes[(x, y)] = (str(s), left, y, left + width, y + height)
+        return width
+
+
+def lit(s):
+    return {(x, y): s.palette[s.bitmap[x, y]]
+            for y in range(64) for x in range(128) if s.bitmap[x, y]}
+
+
+def drawn(screen, store, now=NOW, seconds=None):
+    s = Recorder()
+    screen.draw(s, store, now)
+    if seconds is not None:
+        screen.tick(s, store, now, seconds)
+    return s
+
+
+def home_store(**values):
+    store = fixture_store()
+    store.get("home").update(values)
+    return store
+
+
+def overlaps(a, b):
+    return a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]
+
+
+NO_VALUES = dict(temp=None, feels=None, code=None, wind_mph=None,
+                 wind_dir=None, cloud=None, hi=None, lo=None, hours=[])
+EXTREMES = (
+    dict(temp=104, feels=110, hi=112, lo=100, wind_mph=100, wind_dir=315),
+    dict(temp=-8, feels=-28, hi=-5, lo=-15, wind_mph=100, wind_dir=315),
+    dict(temp=104.4, feels=-8, hi=104, lo=-8, code=67),
+)
+
+
+class EveryScreenTests(unittest.TestCase):
+    def test_interface(self):
+        self.assertTrue(SCREENS)
+        for screen in SCREENS:
+            self.assertEqual("screens." + screen.NAME, screen.__name__)
+            self.assertIsInstance(screen.NEEDS, tuple)
+
+    def test_draws_with_fixtures(self):
+        for screen in SCREENS:
+            with self.subTest(screen.NAME):
+                s = drawn(screen, fixture_store())
+                self.assertTrue(lit(s))
+                for seconds in (0.05, 1.3, 9.9, 100.0):
+                    screen.tick(s, fixture_store(), NOW, seconds)
+
+    def test_draws_with_every_value_missing(self):
+        for screen in SCREENS:
+            with self.subTest(screen.NAME):
+                self.assertTrue(lit(drawn(screen, home_store(**NO_VALUES),
+                                          seconds=1.0)))
+
+    def test_extreme_values_keep_text_on_the_panel_and_apart(self):
+        longest_date = timeutil.parse_iso("2027-09-29T19:59")  # WED SEP 29
+        for screen in SCREENS:
+            for values in EXTREMES:
+                for now in (NOW, longest_date):
+                    with self.subTest(screen.NAME, values=values, now=now):
+                        store = home_store(**values)
+                        store.put("home", store.get("home"), now)
+                        boxes = list(drawn(screen, store, now).boxes.values())
+                        for box in boxes:
+                            self.assertGreaterEqual(box[1], 0, box)
+                            self.assertLessEqual(box[3], 128, box)
+                            self.assertLessEqual(box[4], 64, box)
+                        for i, a in enumerate(boxes):
+                            for b in boxes[i + 1:]:
+                                self.assertFalse(overlaps(a, b), (a, b))
+
+    def test_motion_leaves_no_trail(self):
+        for screen in SCREENS:
+            if screen.NAME == "aurora":
+                continue
+            with self.subTest(screen.NAME):
+                store = fixture_store()
+                straight = drawn(screen, store, seconds=3.3)
+                wandered = drawn(screen, store, seconds=1.1)
+                for seconds in (2.2, 3.3):
+                    screen.tick(wandered, store, NOW, seconds)
+                self.assertEqual(lit(wandered), lit(straight))
+
+
+def strings(s):
+    return [box[0] for box in s.boxes.values()]
+
+
+class ClockTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = importlib.import_module("screens.clock")
+
+    def test_time_date_and_temperature(self):
+        self.assertEqual(strings(drawn(self.clock, fixture_store())),
+                         ["5:20", "TUE DEC 22", "41°"])
+
+    def test_no_temperature_without_fresh_enough_data(self):
+        store = fixture_store(NOW - 13 * 3600)
+        self.assertEqual(strings(drawn(self.clock, store)),
+                         ["5:20", "TUE DEC 22"])
+        self.assertEqual(self.clock.NEEDS, ())
+        self.assertEqual(self.clock.USES, ("home",))
+
+    def test_tick_redraws_the_time_when_the_minute_turns(self):
+        store = fixture_store()
+        s = drawn(self.clock, store)
+        s.rect(126, 62, 2, 2, gfx.SUN)  # the stale marker must survive
+        self.clock.tick(s, store, NOW + 60, 2.0)
+        fresh = drawn(self.clock, store, NOW + 60, seconds=2.0)
+        fresh.rect(126, 62, 2, 2, gfx.SUN)
+        self.assertEqual(lit(s), lit(fresh))
+
+    def test_snow_falls_behind_the_lettering(self):
+        store = fixture_store()
+        s = drawn(self.clock, store)
+        ink = {at for at, color in lit(s).items()
+               if color not in (0x24496D, 0xFFFFFF) and at[1] < 40}
+        before = {at: lit(s)[at] for at in ink}
+        for i in range(200):
+            self.clock.tick(s, store, NOW, i * 0.1)
+            now_lit = lit(s)
+            self.assertEqual({at: now_lit.get(at) for at in ink}, before)
+
+
+class RightNowTests(unittest.TestCase):
+    def setUp(self):
+        self.screen = importlib.import_module("screens.right_now")
+
+    def test_readings(self):
+        self.assertEqual(
+            strings(drawn(self.screen, fixture_store())),
+            ["41°", "46", "HI", "34", "LO", "CLEAR",
+             "FEELS 37°   WIND 1 NW"])
+
+    def test_every_weather_code_has_words_and_a_picture(self):
+        groups = {"clear": (0, 1), "partly": (2,), "cloudy": (3,),
+                  "fog": (45, 48),
+                  "rain": (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82),
+                  "snow": (71, 73, 75, 77, 85, 86), "thunder": (95, 96, 99)}
+        for group, codes in groups.items():
+            for code in codes:
+                self.assertEqual(self.screen.group(code), group, code)
+                s = drawn(self.screen, home_store(code=code), NOON)
+                self.assertNotIn("--", strings(s))
+                self.assertTrue([at for at in lit(s)
+                                 if at[0] < 36 and at[1] < 40], code)
+
+    def test_clear_night_shows_a_moon_and_clear_day_a_sun(self):
+        def icon(now):
+            s = drawn(self.screen, home_store(code=0), now)
+            return {color for at, color in lit(s).items()
+                    if at[0] < 36 and at[1] < 40}
+
+        self.assertIn(gfx.SUN, icon(NOON))
+        self.assertNotIn(gfx.SUN, icon(NOW))
+
+
+class AuroraTests(unittest.TestCase):
+    def setUp(self):
+        self.aurora = importlib.import_module("screens.aurora")
+
+    def test_fills_the_panel_and_then_moves_only_the_palette(self):
+        s = drawn(self.aurora, fixture_store())
+        slots = bytes(s.bitmap[x, y] for y in range(64) for x in range(128))
+        self.assertNotIn(0, slots)
+        self.assertLessEqual(max(slots), 240)
+        colors = [s.palette[i] for i in range(256)]
+        self.aurora.tick(s, fixture_store(), NOW, 2.0)
+        self.assertEqual(
+            slots,
+            bytes(s.bitmap[x, y] for y in range(64) for x in range(128)))
+        self.assertNotEqual(colors, [s.palette[i] for i in range(256)])
+        self.assertEqual(s.palette[0], 0)
+
+    def test_edges_are_darker_than_the_middle(self):
+        s = drawn(self.aurora, fixture_store())
+
+        def brightness(y):
+            total = 0
+            for x in range(128):
+                rgb = s.palette[s.bitmap[x, y]]
+                total += (rgb >> 16) + (rgb >> 8 & 255) + (rgb & 255)
+            return total
+
+        self.assertLess(brightness(0), brightness(31))
+        self.assertLess(brightness(63), brightness(31))
+
+    def test_needs_no_data_or_time(self):
+        self.assertEqual(self.aurora.NEEDS, ())
+        self.aurora.draw(Recorder(), None, None)
+
+    def test_the_next_screen_gets_its_own_colors_back(self):
+        clock = importlib.import_module("screens.clock")
+        store = fixture_store()
+        s = drawn(self.aurora, store)
+        self.aurora.tick(s, store, NOW, 3.0)
+        clock.draw(s, store, NOW)
+        self.assertEqual(lit(s), lit(drawn(clock, store)))
+
+
+if __name__ == "__main__":
+    unittest.main()

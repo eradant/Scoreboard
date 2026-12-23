@@ -33,6 +33,53 @@ def picture(s, w, h):
             for y in range(h)]
 
 
+class ClippingAndColorTests(unittest.TestCase):
+    def test_text_above_the_top_is_the_same_text_cut_off(self):
+        for size in (0, 1, 2, 4):
+            whole, cut = surface(), surface()
+            whole.text("34°", 5, 0, WHITE, size)
+            cut.text("34°", 5, -3, WHITE, size)
+            self.assertEqual(lit(cut), {(x, y - 3): c
+                                        for (x, y), c in lit(whole).items()
+                                        if y >= 3}, size)
+
+    def test_text_color_may_depend_on_the_row(self):
+        s = surface()
+        fractions = []
+
+        def color(k):
+            fractions.append(k)
+            return RED if k < 0.5 else GREEN
+
+        s.text("I", 0, -2, color)
+        self.assertEqual(fractions, [j / 7 for j in range(7)])
+        self.assertEqual({c for (x, y), c in lit(s).items() if y < 2}, {RED})
+        self.assertEqual({c for (x, y), c in lit(s).items() if y >= 2},
+                         {GREEN})
+
+    def test_mix(self):
+        self.assertEqual(gfx.mix(0x000000, 0xFF8040, 0.5), 0x804020)
+        self.assertEqual(gfx.mix(RED, GREEN, -1), RED)
+        self.assertEqual(gfx.mix(RED, GREEN, 2), GREEN)
+
+    def test_snap_gives_the_color_the_palette_would_hold(self):
+        for rgb in (0, 0x123456, 0x6DDBFF, WHITE):
+            s = surface()
+            s.px(0, 0, rgb)
+            self.assertEqual(gfx.snap(rgb), s.palette[s.bitmap[0, 0]])
+
+    def test_dots_behind_only_show_on_black(self):
+        s = surface()
+        s.px(1, 0, RED)
+        dots = gfx.Dots()
+        dots.move(s, [(0, 0, GREEN), (1, 0, GREEN)], behind=True)
+        self.assertEqual(lit(s), {(0, 0): GREEN, (1, 0): RED})
+        dots.move(s, [(0, 0, WHITE)], behind=True)
+        self.assertEqual(lit(s), {(0, 0): WHITE, (1, 0): RED})
+        dots.move(s, [])
+        self.assertEqual(lit(s), {(1, 0): RED})
+
+
 class ShapeTests(unittest.TestCase):
     def test_px_off_the_panel_is_ignored(self):
         s = surface()

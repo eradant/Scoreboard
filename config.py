@@ -64,6 +64,21 @@ RIVER_RISE_FACTOR = 2  # forecast at least this many times the current flow
 RIVER_RISE_SECONDS = 48 * 3600
 RIVER_ACTION_FT = 18  # or forecast to reach this stage at Grants Pass
 
-# Downloads pause the panel (median 2.25 s on the board), so fetch behind
-# still screens only.
+# Downloads pause the panel (median 2.25 s on the board), so they wait for a
+# still screen; see FETCH_OVERDUE_SECONDS.
 FETCH_ONLY_ON_STILL = True
+
+# Fetching. A source with a STILL screen in front of it is fetched when due;
+# otherwise it waits for a screen change once this far overdue.
+FETCH_OVERDUE_SECONDS = 120
+RETRY_SECONDS = 60  # before a source that failed is tried again
+URGENT_SECONDS = 3600  # Aurora is interrupted this long before data expires
+FETCH_TIMEOUT = 15
+RECONNECT_AFTER = 3  # consecutive failures before rebuilding the network
+RESTART_AFTER = 10  # consecutive failures before restarting the board
+WIFI_TIMEOUT = 5  # for one attempt to join
+WIFI_RETRY_SECONDS = 120
+TIME_KNOWN_EPOCH = 1767225600  # a clock before 2026 has not been set
+
+# Main loop.
+FRAME_SECONDS = 0.06  # about 16 frames a second

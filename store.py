@@ -9,17 +9,33 @@ class Store:
         self.settings = settings
         self._refresh = refresh
         self._readings = {}  # name -> (data, epoch it arrived)
+        self._failures = {}  # name -> epoch of the last try, if it failed
 
     def put(self, name, data, now):
         self._readings[name] = (data, now)
+        self._failures.pop(name, None)
+
+    def tried(self, name, now):
+        """Note a download that failed."""
+        self._failures[name] = now
 
     def get(self, name):
         """The latest data, or None if there has been none."""
         reading = self._readings.get(name)
         return None if reading is None else reading[0]
 
+    def age(self, name, now):
+        """Seconds since the data arrived, or None if there has been none."""
+        reading = self._readings.get(name)
+        return None if reading is None else now - reading[1]
+
+    def since_failure(self, name, now):
+        """Seconds since a try that failed, or None if the last one did not."""
+        failed = self._failures.get(name)
+        return None if failed is None else now - failed
+
     def _older_than(self, name, now, seconds):
-        return now - self._readings[name][1] > seconds
+        return self.age(name, now) > seconds
 
     def stale(self, name, now):
         """Has data, but has missed three refreshes."""

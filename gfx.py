@@ -16,6 +16,58 @@ WIDTH = 128
 HEIGHT = 64
 _SLOTS = 256
 
+# The mockup's colors.
+WHITE = 0xFFFFFF
+DIM = 0x9292B6
+ICE = 0x6DDBFF
+BLUE = 0x2492FF
+SUN = 0xFFB600
+HOT = 0xFF6D24
+
+
+def _key(rgb):
+    """9-bit color key: each channel rounded to the nearest of eight levels."""
+    return (((rgb >> 16 & 255) * 7 + 127) // 255 << 6
+            | ((rgb >> 8 & 255) * 7 + 127) // 255 << 3
+            | ((rgb & 255) * 7 + 127) // 255)
+
+
+def _color(key):
+    red, green, blue = ((v * 255 + 3) // 7 for v in _levels(key))
+    return red << 16 | green << 8 | blue
+
+
+def snap(rgb):
+    """The color the panel shows for rgb."""
+    return _color(_key(rgb))
+
+
+def mix(a, b, k):
+    """The color a fraction k of the way from a to b."""
+    k = max(0, min(1, k))
+    mixed = 0
+    for shift in (16, 8, 0):
+        mixed |= int((a >> shift & 255) * (1 - k)
+                     + (b >> shift & 255) * k + 0.5) << shift
+    return mixed
+
+
+def _noise(n):
+    """A fixed pseudo-random number from 0 to 1 for each n."""
+    s = math.sin(n * 127.1 + 11.7) * 43758.5453
+    return s - math.floor(s)
+
+
+def flakes(t, count, rgb, height=HEIGHT, speed=9):
+    """[(x, y, color)] of falling snow at t seconds; every third one white."""
+    points = []
+    for i in range(count):
+        fall = speed * (0.6 + _noise(i + 50))
+        x = (_noise(i) * WIDTH + math.sin(t * 0.8 + i) * 3 + WIDTH) % WIDTH
+        y = (_noise(i + 9) * height + t * fall) % height
+        points.append((int(x), int(y), rgb if i % 3 else WHITE))
+    return points
+
 
 def _levels(key):
     """(red, green, blue), each 0-7, of a 9-bit color key."""
@@ -37,17 +89,13 @@ class Surface:
         self._fill(0, 0, WIDTH, HEIGHT, 0)
 
     def _slot(self, rgb):
-        # Each channel rounds to the nearest of eight levels.
-        key = (((rgb >> 16 & 255) * 7 + 127) // 255 << 6
-               | ((rgb >> 8 & 255) * 7 + 127) // 255 << 3
-               | ((rgb & 255) * 7 + 127) // 255)
+        key = _key(rgb)
         slot = self._slots.get(key)
         if slot is None:
             if len(self._keys) < _SLOTS:
                 slot = len(self._keys)
                 self._keys.append(key)
-                red, green, blue = ((v * 255 + 3) // 7 for v in _levels(key))
-                self.palette[slot] = red << 16 | green << 8 | blue
+                self.palette[slot] = _color(key)
             else:
                 slot = self._nearest(key)
             self._slots[key] = slot
@@ -99,16 +147,18 @@ class Surface:
 
     def line(self, x0, y0, x1, y1, rgb):
         n = max(abs(x1 - x0), abs(y1 - y0), 1)
+        slot = self._slot(rgb)
         for i in range(int(n) + 1):
-            self.px(math.floor(x0 + (x1 - x0) * i / n + 0.5),
-                    math.floor(y0 + (y1 - y0) * i / n + 0.5), rgb)
+            self.poke(math.floor(x0 + (x1 - x0) * i / n + 0.5),
+                      math.floor(y0 + (y1 - y0) * i / n + 0.5), slot)
 
     def disc(self, x, y, r, rgb):
         edge = r * r + r * 0.6  # rounder than r * r at these sizes
+        slot = self._slot(rgb)
         for j in range(-r, r + 1):
             for i in range(-r, r + 1):
                 if i * i + j * j <= edge:
-                    self.px(x + i, y + j, rgb)
+                    self.poke(x + i, y + j, slot)
 
     def width(self, s, size=1):
         """Columns that text() would cover."""
@@ -122,7 +172,8 @@ class Surface:
         """Draw s with its top at y and return its width.
 
         size is 0 (3x5), 1 (5x7), 2 or 4. align is the part of the width that
-        lies left of x: 0, 0.5 or 1.
+        lies left of x: 0, 0.5 or 1. rgb is a color, or a function giving the
+        color of a row from how far down the text it is, 0 to 1.
         """
         s = str(s).upper()
         width = self.width(s, size)
@@ -133,7 +184,10 @@ class Surface:
             return width
         # Bits of a column that fall on the panel.
         rows = ((1 << min(height, HEIGHT - top)) - 1) >> max(-top, 0) << max(-top, 0)
-        slot = self._slot(rgb)
+        if callable(rgb):
+            slots = [self._slot(rgb(row / height)) for row in range(height)]
+        else:
+            slots = [self._slot(rgb)] * height
         bitmap = self.bitmap
         for ch in s:
             for column in font.glyph(ch, size):
@@ -142,7 +196,7 @@ class Surface:
                     at = top
                     while bits:
                         if bits & 1:
-                            bitmap[left, at] = slot
+                            bitmap[left, at] = slots[at - top]
                         bits >>= 1
                         at += 1
                 left += 1
@@ -156,14 +210,20 @@ class Dots:
     def __init__(self):
         self.forget()
 
-    def move(self, surface, points):
-        """Take the old dots away and draw one at each (x, y, rgb)."""
+    def move(self, surface, points, behind=False):
+        """Take the old dots away and draw one at each (x, y, rgb).
+
+        behind draws only where the picture is black.
+        """
         # Newest first, so that a pixel with two dots gets its own color back.
         for x, y, slot in reversed(self._covered):
             surface.poke(x, y, slot)
         self._covered = []
         for x, y, rgb in points:
-            self._covered.append((x, y, surface.peek(x, y)))
+            under = surface.peek(x, y)
+            if behind and under:
+                continue
+            self._covered.append((x, y, under))
             surface.px(x, y, rgb)
 
     def forget(self):

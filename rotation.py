@@ -1,0 +1,104 @@
+"""Which screen comes next: loops, seasons and the two buttons."""
+
+import timeutil
+
+
+class Rotation:
+    def __init__(self, config, screens):
+        """screens holds the screen modules that exist, Aurora among them."""
+        self._config = config
+        self._screens = {screen.NAME: screen for screen in screens}
+        self._queue = []  # names left in this loop
+        self._turn = 0  # where TAKE_TURNS carries on in the next loop
+        self._current = None  # the screen last given out, Aurora aside
+        self._resume = None  # to show again after Aurora
+        self.aurora_on = False
+
+    def _in_season(self, name, month):
+        c = self._config
+        if name in c.SNOW_SCREENS:
+            return month in c.SNOW_MONTHS
+        if name in c.FIRE_SCREENS:
+            return month in c.FIRE_MONTHS
+        return True
+
+    def _ready(self, name, store, now):
+        screen = self._screens.get(name)
+        return (screen is not None
+                and not any(store.expired(source, now)
+                            for source in screen.NEEDS))
+
+    def _every_loop(self, month):
+        c = self._config
+        names = c.EVERY_LOOP
+        if month not in c.SNOW_MONTHS:
+            names = tuple(c.OFF_SEASON_SWAP.get(name, name) for name in names)
+        if month in c.FIRE_MONTHS:
+            names += c.FIRE_EVERY_LOOP
+        return names
+
+    def _loop(self, store, now):
+        """The every-loop screens, then the next few that take turns."""
+        month = timeutil.local(now)[1]
+        every = self._every_loop(month)
+        loop = [name for name in every if self._ready(name, store, now)]
+        turns = self._config.TAKE_TURNS
+        start, taken = self._turn, 0
+        for step in range(len(turns)):
+            name = turns[(start + step) % len(turns)]
+            if (name not in every and self._in_season(name, month)
+                    and self._ready(name, store, now)):
+                loop.append(name)
+                self._turn = (start + step + 1) % len(turns)
+                taken += 1
+                if taken == self._config.TURNS_PER_LOOP:
+                    break
+        return loop
+
+    def next(self, store, now):
+        """The screen to show now; Aurora when now is None or nothing is ready."""
+        if self.aurora_on or now is None:
+            return self._screens["aurora"]
+        name, self._resume = self._resume, None
+        if name is None or not self._ready(name, store, now):
+            name = self._next_in_loop(store, now)
+        if name is None:
+            return self._screens["aurora"]
+        self._current = name
+        return self._screens[name]
+
+    def _next_in_loop(self, store, now):
+        for _ in range(2):  # what is left of this loop, then a new one
+            while self._queue:
+                name = self._queue.pop(0)
+                if self._ready(name, store, now):
+                    return name
+            self._queue = self._loop(store, now)
+        return None
+
+    def press_up(self, now):
+        """Move on: the next call of next() gives the following screen."""
+        self.aurora_on = False
+        self._resume = None
+
+    def press_down(self, now):
+        """Aurora on, or off and back to the screen it interrupted."""
+        self.aurora_on = not self.aurora_on
+        self._resume = None if self.aurora_on else self._current
+
+    def alert(self, store, now):
+        """The alert to show instead of the next screen; none exist yet."""
+        return None
+
+    def wanted(self, now):
+        """Names of the sources that the screens in season show.
+
+        With now unknown (None), those of every screen.
+        """
+        month = None if now is None else timeutil.local(now)[1]
+        names = set()
+        for name, screen in self._screens.items():
+            if month is None or self._in_season(name, month):
+                names.update(screen.NEEDS)
+                names.update(getattr(screen, "USES", ()))
+        return names

@@ -48,6 +48,7 @@ copy "${CODE[@]}" \
     --include='/config.py' --include='/store.py' --include='/timeutil.py' \
     --include='/gfx.py' --include='/font.py' --include='/rotation.py' \
     --include='/hardware.py' --include='/net.py' --include='/scoring.py' \
+    --include='/app.py' \
     --include='/tables.py' \
     --include='/sources/' --include='/sources/*.py' \
     --include='/screens/' --include='/screens/*.py' \
