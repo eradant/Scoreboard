@@ -27,19 +27,30 @@ _position = None  # how far the palette has turned
 
 
 def _make_field():
+    """The mockup's sum of three waves, as a color step for every pixel.
+
+    Two of the waves run on x and y together. sin(a + b) is split into
+    sin a cos b + cos a sin b, so that no pixel needs a sine of its own.
+    """
     field = bytearray(gfx.WIDTH * gfx.HEIGHT)
-    bands = []
+    columns = []
+    for x in range(gfx.WIDTH):
+        wide, fine = x * 0.031, x * 0.19
+        columns.append((math.sin(x * 0.07) * 7 + 64,
+                        math.sin(wide) * 10.5, math.cos(wide) * 10.5,
+                        math.sin(fine) * 2.8, math.cos(fine) * 2.8))
     for y in range(gfx.HEIGHT):
         fade = max(0, min(_DIMMING, (abs(y - 31) - 10) / 38))
-        bands.append(int(fade / _DIMMING * (_BANDS - 1) + 0.5))
-    for x in range(gfx.WIDTH):
-        wave = math.sin(x * 0.07)
-        for y in range(gfx.HEIGHT):
-            height = ((wave + math.sin(x * 0.031 + y * 0.05) * 1.5
-                       + math.sin(x * 0.19 + y * 0.02) * 0.4) * 7 + 64)
-            step = int(height * 0.25 % len(_COLORS) * _STEPS / len(_COLORS)
-                       + 0.5)
-            field[y * gfx.WIDTH + x] = 1 + bands[y] * _STEPS + step % _STEPS
+        first = 1 + int(fade / _DIMMING * (_BANDS - 1) + 0.5) * _STEPS
+        sin_wide, cos_wide = math.sin(y * 0.05), math.cos(y * 0.05)
+        sin_fine, cos_fine = math.sin(y * 0.02), math.cos(y * 0.02)
+        at = y * gfx.WIDTH
+        for base, s1, c1, s2, c2 in columns:
+            height = (base + s1 * cos_wide + c1 * sin_wide
+                      + s2 * cos_fine + c2 * sin_fine)
+            # A quarter of the height picks among the colors, 4 steps each.
+            field[at] = first + int(height % _STEPS + 0.5) % _STEPS
+            at += 1
     return field
 
 
@@ -66,18 +77,18 @@ def _turn(s, position):
             slot += 1
 
 
-def draw(s, store, now):
+def prepare():
+    """Work out the field and colors, once; it takes over a second."""
     global _field, _table
     if _field is None:
         _field, _table = _make_field(), _make_table()
+
+
+def draw(s, store, now):
+    prepare()
     s.clear()  # the next screen's clear() takes the palette back
     _turn(s, 0)
-    bitmap = s.bitmap
-    at = 0
-    for y in range(gfx.HEIGHT):
-        for x in range(gfx.WIDTH):
-            bitmap[x, y] = _field[at]
-            at += 1
+    s.load(_field)
 
 
 def tick(s, store, now, t):

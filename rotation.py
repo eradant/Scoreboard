@@ -56,6 +56,13 @@ class Rotation:
                     break
         return loop
 
+    def prepare(self):
+        """Let each screen that has slow work to do once do it now."""
+        for screen in self._screens.values():
+            prepare = getattr(screen, "prepare", None)
+            if prepare:
+                prepare()
+
     def next(self, store, now):
         """The screen to show now; Aurora when now is None or nothing is ready."""
         if self.aurora_on:

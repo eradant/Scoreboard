@@ -80,16 +80,24 @@ class App:
         self.health.ok()
         self.device.light("off")
 
-    def _sweep(self):
+    def _sweep(self, retry=False):
         """Fetch everything the screens in season show, one after another.
 
         It starts after the last source tried, so that one cut short by the
-        network gets to the rest next time.
+        network gets to the rest next time. A retry stops after a few tries
+        while the time is still unknown, to leave Aurora moving.
         """
         count = len(self.sources)
         start = self._sweep_from
         asked_time = False
+        tried = 0
+
+        def enough():
+            return retry and self.now() is None and tried >= config.RETRY_SWEEP
+
         for offset in range(count):
+            if enough():
+                break
             index = (start + offset) % count
             source = self.sources[index]
             # The season is only known once a reply has given the time.
@@ -101,10 +109,14 @@ class App:
             self._sweep_from = (index + 1) % count
             asked_time = asked_time or source is self.time_source
             self._fetch(source)
-            if self.now() is None and not asked_time and self._join():
+            tried += 1
+            if (self.now() is None and not asked_time and not enough()
+                    and self._join()):
                 asked_time = True
+                tried += 1
                 self._fetch(self.time_source)
-        if self.now() is None and not asked_time and self._join():
+        if (self.now() is None and not asked_time and not enough()
+                and self._join()):
             self._fetch(self.time_source)
         self._swept_at = self.device.ms()
 
@@ -113,6 +125,7 @@ class App:
         s.clear()
         s.text("LOADING", 64, 28, gfx.WHITE, 1, 0.5)
         self.device.show()
+        self.rotation.prepare()  # slow work, while LOADING is up
         if self._join():
             self._sweep()
         self.change()
@@ -196,19 +209,23 @@ class App:
                 and ms - self._changed_at >= config.SCREEN_SECONDS * 1000):
             self._strikes.pop(self.screen.NAME, None)  # it had a good turn
         self._changed_at = ms
-        before = self.screen
-        self._show_next(self.now())
+        now = self.now()
+        self._show_next(now)
         redrawn = self._drawn_at is None
-        if self.screen is before and not redrawn and before.NAME == "aurora":
-            return  # carries on untouched
-        if not by_button and self.screen.NAME != "aurora":
-            self._fetch_behind(self.screen)
+        aurora = self.screen.NAME == "aurora"
+        # Aurora only standing in is waiting for data, so it downloads too.
+        standing_in = aurora and not self.rotation.aurora_on and now is not None
+        if not by_button and (standing_in or not aurora):
+            self._fetch_behind(self.screen, standing_in)
             self._changed_at = self.device.ms()
         if redrawn:
             self._drawn_at = self.device.ms()
 
-    def _fetch_behind(self, screen):
-        """At most one download, while the new screen stands still."""
+    def _fetch_behind(self, screen, at_once):
+        """At most one download, while the new screen stands still.
+
+        at_once takes whatever is due, however the screen moves.
+        """
         if not self._join():
             return
         choice = self.health.choose(self._wanted(), self.store,
@@ -216,7 +233,8 @@ class App:
         if choice is None:
             return
         source, waited = choice
-        if (getattr(screen, "STILL", False) or not config.FETCH_ONLY_ON_STILL
+        if (at_once or getattr(screen, "STILL", False)
+                or not config.FETCH_ONLY_ON_STILL
                 or waited >= config.FETCH_OVERDUE_SECONDS):
             self._fetch(source)
 
@@ -228,7 +246,7 @@ class App:
             if (self._swept_at is None
                     or ms - self._swept_at >= config.RETRY_SECONDS * 1000):
                 if self._join():
-                    self._sweep()
+                    self._sweep(retry=True)
         else:
             source = net.urgent(self._wanted(), self.store, now)
             if source is not None and self._join():

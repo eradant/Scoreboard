@@ -72,6 +72,7 @@ FETCH_ONLY_ON_STILL = True
 # otherwise it waits for a screen change once this far overdue.
 FETCH_OVERDUE_SECONDS = 120
 RETRY_SECONDS = 60  # before a source that failed is tried again
+RETRY_SWEEP = 2  # sources tried in one go while the time is still unknown
 URGENT_SECONDS = 3600  # Aurora is interrupted this long before data expires
 FETCH_TIMEOUT = 15
 RECONNECT_AFTER = 3  # consecutive failures before rebuilding the network

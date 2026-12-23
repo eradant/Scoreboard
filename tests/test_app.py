@@ -368,6 +368,84 @@ class TroubleTests(unittest.TestCase):
             self.assertIsNotNone(rig.store.get(name), name)
 
 
+class StandingInTests(unittest.TestCase):
+    """Aurora is up only because no other screen can be shown."""
+
+    def rig(self):
+        return Rig(screens=(right_now, aurora), sources=(home, river_week))
+
+    def test_downloads_go_on_after_the_data_has_expired(self):
+        rig = self.rig()
+        rig.start()
+        rig.network.failing = {"home", "river_week"}
+        rig.run(13 * 3600, 1)
+        self.assertEqual(rig.screen, "aurora")
+        rig.network.failing = set()
+        rig.run(200, 1)
+        self.assertEqual(rig.screen, "right_now")
+
+    def test_data_missing_since_start_up_is_fetched(self):
+        rig = self.rig()
+        rig.network.failing = {"home"}
+        rig.start()
+        self.assertEqual(rig.screen, "aurora")
+        rig.network.failing = set()
+        rig.run(100)
+        self.assertEqual(rig.screen, "right_now")
+
+    def test_at_most_one_download_in_a_screen_turn(self):
+        rig = Rig(screens=(right_now, aurora),
+                  sources=tuple(source for source, _ in FIXTURES))
+        rig.rotation.wanted = lambda now: {s.NAME for s, _ in FIXTURES}
+        rig.network.failing = {s.NAME for s, _ in FIXTURES} - {"river_week"}
+        rig.start()
+        before = len(rig.network.fetched())
+        rig.run(300)
+        times = [at for at, what in rig.network.log
+                 if what not in ("connect", "reconnect")][before:]
+        self.assertTrue(times)
+        for a, b in zip(times, times[1:]):
+            self.assertGreaterEqual(b - a, config.SCREEN_SECONDS)
+
+
+class UnknownTimeTests(unittest.TestCase):
+    def test_a_retry_sweep_tries_two_sources_and_in_time_all_of_them(self):
+        names = {s.NAME for s, _ in FIXTURES}
+        rig = Rig(screens=(Everything, aurora),
+                  sources=tuple(source for source, _ in FIXTURES))
+        rig.network.failing = set(names)
+        rig.start()
+        self.assertEqual(len(rig.network.fetched()), 12)  # start-up: all
+        tried = set()
+        for _ in range(12):
+            before = len(rig.network.fetched())
+            swept_at = rig.app._swept_at
+            while rig.app._swept_at == swept_at:
+                rig.run(1)
+            sweep = rig.network.fetched()[before:]
+            self.assertTrue(1 <= len(sweep) <= 2, sweep)
+            tried.update(sweep)
+        self.assertEqual(tried, names)
+
+    def test_a_retry_that_gets_the_time_goes_on_to_the_rest(self):
+        rig = Rig(screens=(Everything, aurora),
+                  sources=tuple(source for source, _ in FIXTURES))
+        rig.network.failing = {s.NAME for s, _ in FIXTURES}
+        rig.start()
+        rig.network.failing = set()
+        rig.run(config.RETRY_SECONDS + 30)
+        for source, _ in FIXTURES:
+            self.assertIsNotNone(rig.store.get(source.NAME), source.NAME)
+
+
+class PrepareTests(unittest.TestCase):
+    def test_aurora_is_worked_out_behind_loading(self):
+        with mock.patch.object(aurora, "_field", None):
+            rig = Rig()
+            rig.start()
+            self.assertIsNotNone(aurora._field)
+
+
 class Faulty:
     """A screen whose draw or tick raises while told to."""
 

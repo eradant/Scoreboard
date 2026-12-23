@@ -88,6 +88,18 @@ class Surface:
         self._keys = [0]  # palette slot -> color key
         self._fill(0, 0, WIDTH, HEIGHT, 0)
 
+    def load(self, slots):
+        """Set every pixel from a bytearray of palette slots, row by row."""
+        bitmap = self.bitmap
+        if hasattr(bitmaptools, "arrayblit"):
+            bitmaptools.arrayblit(bitmap, slots)
+            return
+        at = 0
+        for y in range(HEIGHT):
+            for x in range(WIDTH):
+                bitmap[x, y] = slots[at]
+                at += 1
+
     def _slot(self, rgb):
         key = _key(rgb)
         slot = self._slots.get(key)

@@ -207,6 +207,16 @@ class AuroraTests(unittest.TestCase):
         self.assertNotEqual(colors, [s.palette[i] for i in range(256)])
         self.assertEqual(s.palette[0], 0)
 
+    def test_field_follows_the_mockups_formula(self):
+        field = self.aurora._make_field()
+        for y in range(64):
+            for x in range(128):
+                height = ((math.sin(x * 0.07)
+                           + math.sin(x * 0.031 + y * 0.05) * 1.5
+                           + math.sin(x * 0.19 + y * 0.02) * 0.4) * 7 + 64)
+                step = int(height * 0.25 % 12 * 4 + 0.5) % 48
+                self.assertEqual((field[y * 128 + x] - 1) % 48, step, (x, y))
+
     def test_edges_are_darker_than_the_middle(self):
         s = drawn(self.aurora, fixture_store())
 

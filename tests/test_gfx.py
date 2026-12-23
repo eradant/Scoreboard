@@ -161,6 +161,40 @@ class ShapeTests(unittest.TestCase):
         self.assertGreater(tools.calls, 0)
 
 
+class LoadTests(unittest.TestCase):
+    """load() fills every pixel from a bytearray of slots."""
+
+    SLOTS = bytearray((x + y) % 200 for y in range(64) for x in range(128))
+
+    def loaded(self):
+        s = surface()
+        s.load(self.SLOTS)
+        return bytearray(s.peek(x, y) for y in range(64) for x in range(128))
+
+    def test_sets_every_pixel(self):
+        self.assertEqual(self.loaded(), self.SLOTS)
+
+    def test_uses_arrayblit_where_there_is_one(self):
+        calls = []
+
+        class Tools:
+            def fill_region(self, *args):
+                pass
+
+            def arrayblit(self, bitmap, data):
+                calls.append(data)
+                for i, slot in enumerate(data):
+                    bitmap[i % 128, i // 128] = slot
+
+        saved = gfx.bitmaptools
+        gfx.bitmaptools = Tools()
+        try:
+            self.assertEqual(self.loaded(), self.SLOTS)
+        finally:
+            gfx.bitmaptools = saved
+        self.assertEqual(calls, [self.SLOTS])
+
+
 class ColorTests(unittest.TestCase):
     def test_channels_round_to_three_bits(self):
         s = surface()
