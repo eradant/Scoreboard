@@ -42,11 +42,15 @@ def commas(number):
 def chart(values, bottom, rise):
     """A function from a flow to its row in a chart rise rows high.
 
-    The range is at least a quarter of the highest flow, so that a steady
-    river looks steady.
+    A flow outside the chart gets its top or bottom row. The range is
+    at least a quarter of the highest flow, so that a steady river looks steady.
     """
     low, high = min(values), max(values)
     span = max(high - low, high * 0.25, 1)
     base = low - (span - (high - low)) / 2 - span * 0.05
-    return lambda value: int(bottom - (value - base) / (span * 1.1) * rise
-                             + 0.5)
+
+    def row(value):
+        up = (value - base) / (span * 1.1) * rise
+        return int(bottom - min(max(up, 0), rise) + 0.5)
+
+    return row

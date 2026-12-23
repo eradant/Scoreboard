@@ -19,8 +19,8 @@ def parse(doc, settings):
     for point in field(doc, "data", list):
         if not isinstance(point, dict):
             continue
-        ft = num(point.get("primary"))
-        kcfs = num(point.get("secondary"))
+        ft = num(point.get("primary"), config.MAX_STAGE_FT)
+        kcfs = num(point.get("secondary"), config.MAX_CFS // 1000)
         if (ft, kcfs) != (None, None) and point.get("validTime"):
             cfs = None if kcfs is None else int(round(kcfs * 1000))
             points.append((timeutil.parse_iso(point["validTime"]), ft, cfs))

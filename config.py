@@ -29,6 +29,9 @@ MOUNTAINS = {
 GAUGES = ("14339000", "14359000", "14361500",
           "14372300", "14366000", "14377100")
 GRANTS_PASS = "14361500"
+# Readings above these are faults: no river here comes near them.
+MAX_CFS = 2000000
+MAX_STAGE_FT = 200
 
 FIRE_RADIUS_MILES = 75
 

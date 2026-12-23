@@ -16,8 +16,9 @@ OPEN_METEO_UNITS = ("&temperature_unit=fahrenheit&wind_speed_unit=mph"
                     "&precipitation_unit=inch&timezone=America%2FLos_Angeles")
 
 
-def num(value):
-    """The value as a number, or None if it is missing. Takes strings too."""
+def num(value, most=None):
+    """The value as a number, or None if it is missing or over most, which is
+    more than could be true. Takes strings too."""
     if isinstance(value, str):
         try:
             value = float(value)
@@ -26,6 +27,8 @@ def num(value):
     if not isinstance(value, (int, float)) or value <= _MISSING:
         return None
     if value != value or value == float("inf"):  # NaN is not equal to itself
+        return None
+    if most is not None and value > most:
         return None
     return value
 

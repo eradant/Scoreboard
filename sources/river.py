@@ -13,6 +13,7 @@ NAME = "river"
 REFRESH_S = 15 * 60
 
 _FIELDS = {"00060": "cfs", "00065": "ft", "00010": "temp_f"}
+_MOST = {"cfs": config.MAX_CFS, "ft": config.MAX_STAGE_FT}
 # A gauge that has dropped out keeps reporting its last reading. Readings this
 # far behind the newest one in the reply are left out.
 _MAX_LAG = config.EXPIRE_SECONDS
@@ -34,7 +35,7 @@ def parse(doc, settings):
     for p in features(doc):
         gauge = str(p.get("monitoring_location_id"))[len("USGS-"):]
         key = _FIELDS.get(p.get("parameter_code"))
-        value = num(p.get("value"))
+        value = num(p.get("value"), _MOST.get(key))
         if gauge in config.GAUGES and key and value is not None and p.get("time"):
             readings.append((timeutil.parse_iso(p["time"]), gauge, key, value))
     require(readings)

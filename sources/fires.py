@@ -71,7 +71,7 @@ def parse(doc, settings):
         if (held is not None and held >= 100) or (acres is not None and acres < 1):
             continue
         miles, bearing = _miles_and_bearing(lat, lon, y, x)
-        fires.append({"name": about.get("IncidentName") or "UNNAMED",
+        fires.append({"name": str(about.get("IncidentName") or "UNNAMED"),
                       "acres": acres, "held": held,
                       "miles": miles, "bearing": bearing})
     fires.sort(key=lambda fire: fire["miles"])

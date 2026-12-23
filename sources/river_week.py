@@ -17,7 +17,7 @@ def url(settings, now):
 def parse(doc, settings):
     days = []
     for p in features(doc):
-        cfs = num(p.get("value"))
+        cfs = num(p.get("value"), config.MAX_CFS)
         if cfs is not None and p.get("time"):
             days.append(date_parts(p["time"]) + (int(round(cfs)),))
     days.sort()  # the feed sends them in no particular order

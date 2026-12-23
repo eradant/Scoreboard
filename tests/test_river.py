@@ -4,6 +4,7 @@ import importlib
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(ROOT)
@@ -303,6 +304,28 @@ class OutlookTests(unittest.TestCase):
         picture = lit(s)
         river_outlook.tick(s, store, NOW, 0.7)
         self.assertEqual(lit(s), picture)
+
+
+class ChartTests(unittest.TestCase):
+    def test_rows_stay_in_the_chart_whatever_the_flow(self):
+        row = rivers.chart([1000, 2000], 58, 28)
+        self.assertTrue(30 <= row(2000) < row(1000) <= 58)
+        self.assertEqual((row(1e300), row(-1e300)), (30, 58))
+
+    def test_a_huge_flow_beyond_the_panel_is_drawn_quickly(self):
+        s = fixture_store()
+        points = list(s.get("river_forecast"))
+        # The first point off the right edge pulls the line on the panel up.
+        at = next(i for i, point in enumerate(points)
+                  if river_outlook._x(point[0], NOW) >= gfx.WIDTH)
+        points[at] = (points[at][0], None, 99999000)
+        s.put("river_forecast", points, NOW)
+        drawn_pixels = []
+        with mock.patch.object(gfx.Surface, "px", autospec=True,
+                               side_effect=lambda *a: drawn_pixels.append(a)):
+            drawn(river_outlook, s)
+        self.assertLess(len(drawn_pixels), 5000)
+        self.assertTrue(all(y >= 0 for _, _, y, _ in drawn_pixels))
 
 
 class DownTheRogueTests(unittest.TestCase):

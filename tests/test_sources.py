@@ -279,7 +279,25 @@ class RiverTests(unittest.TestCase):
         self.assertEqual(data["14361500"]["ft"], 1.29)
 
 
+    def test_absurd_flows_and_stages_are_none(self):
+        for cfs, ft, kept in ((2000000, 200, True), (2000001, 200.1, False),
+                              ("1e300", "1e300", False)):
+            doc = fixture(river)
+            reading(doc, "14361500", "00060")["value"] = cfs
+            reading(doc, "14361500", "00065")["value"] = ft
+            gauge = parse(river, doc)["14361500"]
+            self.assertEqual((gauge["cfs"], gauge["ft"]),
+                             (cfs, ft) if kept else (None, None))
+            self.assertIsNotNone(gauge["temp_f"])
+
+
 class RiverWeekTests(unittest.TestCase):
+    def test_a_day_with_an_absurd_flow_is_skipped(self):
+        doc = fixture(river_week)
+        doc["features"][0]["properties"]["value"] = "1e300"  # Dec 16
+        self.assertEqual([d[2] for d in parse(river_week, doc)],
+                         [15, 17, 18, 19, 20, 21])
+
     def test_sorted_by_date(self):
         days = parse(river_week)
         self.assertEqual([d[2] for d in days], [15, 16, 17, 18, 19, 20, 21])
@@ -315,6 +333,15 @@ class RiverForecastTests(unittest.TestCase):
         doc["data"][0].update(primary=-999, secondary=None)
         self.assertEqual(parse(river_forecast, doc),
                          parse(river_forecast)[1:])
+
+    def test_absurd_values_are_none(self):
+        doc = fixture(river_forecast)
+        full = parse(river_forecast)
+        doc["data"][0]["secondary"] = 2000.1  # thousands of cfs
+        doc["data"][1]["primary"] = 1e300
+        rows = parse(river_forecast, doc)
+        self.assertEqual(rows[0], (full[0][0], full[0][1], None))
+        self.assertEqual(rows[1], (full[1][0], None, full[1][2]))
 
     def test_two_points_at_one_time_still_sort(self):
         doc = fixture(river_forecast)
@@ -420,6 +447,13 @@ class FireTests(unittest.TestCase):
              for f in data["nearest"]],
             [("NEAR NORTH", 7, "N", None, None),
              ("FAR EAST", 51, "E", 500, 10)])
+
+    def test_a_name_that_is_not_text(self):
+        for name, said in ((None, "UNNAMED"), ("", "UNNAMED"), (17, "17"),
+                           (["A"], "['A']")):
+            data = parse(fires, {"features": [
+                fire(name, 5, 0, 42.53, -123.32)]})
+            self.assertEqual(data["nearest"][0]["name"], said)
 
     def test_no_fires_is_valid(self):
         self.assertEqual(parse(fires, {"features": []}),
