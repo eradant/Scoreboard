@@ -121,6 +121,21 @@ class ButtonTests(unittest.TestCase):
         self.assertFalse(r.aurora_on)
         self.assertEqual(take(r, s, DEC, 1), ["mountains"])
 
+    def test_down_during_a_stand_in_aurora_does_not_latch_it(self):
+        for now, having in ((None, NAMES), (DEC, ())):
+            r = Rotation(config, [Stub("right_now"), Stub("aurora")])
+            self.assertEqual(r.next(store(DEC, having), now).NAME, "aurora")
+            r.press_down(DEC)
+            self.assertFalse(r.aurora_on)
+            self.assertEqual(take(r, store(DEC), DEC, 1), ["right_now"])
+
+    def test_down_works_again_once_a_real_screen_has_shown(self):
+        r = Rotation(config, [Stub("right_now"), Stub("aurora")])
+        r.next(store(DEC, ()), DEC)
+        take(r, store(DEC), DEC, 1)
+        r.press_down(DEC)
+        self.assertTrue(r.aurora_on)
+
     def test_no_alerts_yet(self):
         self.assertIsNone(rotation().alert(store(DEC), DEC))
 

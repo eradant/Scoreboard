@@ -18,10 +18,12 @@ _STEPS = 48  # color steps around the cycle of colors
 _BANDS = 5  # brightness, from the middle rows to the edges
 _DIMMING = 0.58  # how far the outermost band has faded
 _STEPS_PER_SECOND = 4.4
+_GLIDE = 8  # positions from one color step to the next
+_POSITIONS = _STEPS * _GLIDE
 
 _field = None  # palette slot of every pixel, worked out once
-_table = None  # for each band, the color of each step
-_shift = None  # steps the palette has turned
+_table = None  # for each band, the color at every position round the cycle
+_position = None  # how far the palette has turned
 
 
 def _make_field():
@@ -43,8 +45,8 @@ def _make_field():
 
 def _make_table():
     cycle = []
-    for step in range(_STEPS):
-        at = step * len(_COLORS) / _STEPS
+    for position in range(_POSITIONS):
+        at = position * len(_COLORS) / _POSITIONS
         k = int(at)
         cycle.append(gfx.mix(_COLORS[k], _COLORS[(k + 1) % len(_COLORS)],
                              at - k))
@@ -52,14 +54,15 @@ def _make_table():
              for rgb in cycle] for band in range(_BANDS)]
 
 
-def _turn(s, shift):
-    global _shift
-    _shift = shift
+def _turn(s, position):
+    """Give each step's slot the color that position brings to it."""
+    global _position
+    _position = position
     palette = s.palette
     slot = 1
     for colors in _table:
-        for step in range(_STEPS):
-            palette[slot] = colors[(step + shift) % _STEPS]
+        for at in range(position, position + _POSITIONS, _GLIDE):
+            palette[slot] = colors[at % _POSITIONS]
             slot += 1
 
 
@@ -78,6 +81,6 @@ def draw(s, store, now):
 
 
 def tick(s, store, now, t):
-    shift = int(t * _STEPS_PER_SECOND) % _STEPS
-    if shift != _shift:
-        _turn(s, shift)
+    position = int(t * _STEPS_PER_SECOND * _GLIDE) % _POSITIONS
+    if position != _position:
+        _turn(s, position)

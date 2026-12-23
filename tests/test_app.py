@@ -5,6 +5,7 @@ import io
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(ROOT)
@@ -14,7 +15,8 @@ import app
 import config
 import gfx
 import net
-from fakes import NOW, SETTINGS, Bitmap, Palette, fixture_store
+from fakes import (FIXTURES, NOW, SETTINGS, Bitmap, Palette,
+                   fixture_store)
 from rotation import Rotation
 from screens import aurora, clock, right_now
 from sources import home, river_week
@@ -30,7 +32,7 @@ class Device:
         self.keys = []
         self.lights = []
         self.frames = 0
-        self.restarts = 0
+        self.restarts = []  # seconds at which restart() was asked for
 
     def button(self):
         return self.keys.pop(0) if self.keys else None
@@ -54,7 +56,7 @@ class Device:
         self._epoch = epoch - int(self.seconds)
 
     def restart(self):
-        self.restarts += 1
+        self.restarts.append(self.seconds)
 
 
 class Network:
@@ -95,16 +97,16 @@ class Network:
 
 class Rig:
     def __init__(self, epoch=UNSET, settings=SETTINGS,
-                 screens=(clock, right_now, aurora)):
+                 screens=(clock, right_now, aurora), sources=(home,
+                                                             river_week)):
         self.device = Device(epoch)
         self.network = Network(self.device)
         self.surface = gfx.Surface(Bitmap(128, 64, 256), Palette(256))
-        self.store = Store(dict(settings), {home.NAME: home.REFRESH_S,
-                                            river_week.NAME:
-                                            river_week.REFRESH_S})
+        self.store = Store(dict(settings),
+                           {s.NAME: s.REFRESH_S for s in sources})
         self.rotation = Rotation(config, screens)
         self.app = app.App(self.surface, self.store, self.rotation,
-                           (home, river_week), river_week, self.device,
+                           sources, river_week, self.device,
                            self.network)
 
     def quiet(self, call, *args):
@@ -115,12 +117,12 @@ class Rig:
     def start(self):
         return self.quiet(self.app.start)
 
-    def run(self, seconds):
+    def run(self, seconds, frame=0.25):
         def loop():
             end = self.device.seconds + seconds
             while self.device.seconds < end:
                 self.app.step()
-                self.device.sleep(0.25)
+                self.device.sleep(frame)
         return self.quiet(loop)
 
     @property
@@ -148,7 +150,7 @@ class StartTests(unittest.TestCase):
         self.assertEqual(rig.screen, "aurora")
         rig.run(600)
         self.assertEqual(rig.screen, "aurora")
-        self.assertEqual(rig.device.restarts, 0)
+        self.assertEqual(rig.device.restarts, [])
         tries = [at for at, what in rig.network.log if what == "connect"]
         self.assertTrue(4 <= len(tries) <= 6, tries)
         rig.network.up = True
@@ -163,7 +165,7 @@ class StartTests(unittest.TestCase):
         for _ in range(13 * 360):
             rig.run(10)
             seen.add(rig.screen)
-        self.assertEqual(rig.device.restarts, 0)
+        self.assertEqual(rig.device.restarts, [])
         self.assertEqual(rig.screen, "clock")  # home has expired
         self.assertEqual(rig.network.fetched(), ["home"])
 
@@ -268,54 +270,213 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(rig.screen, "aurora")
 
 
+OPEN_METEO = {"home", "mountains", "recent_snow", "freezing", "air"}
+
+
+class Everything:
+    """A screen that puts all twelve sources in use."""
+
+    NAME = "right_now"
+    NEEDS = ()
+    USES = tuple(source.NAME for source, _ in FIXTURES)
+    draw = staticmethod(lambda s, store, now: s.clear())
+    tick = staticmethod(lambda s, store, now, t: None)
+
+
 class TroubleTests(unittest.TestCase):
-    def test_every_source_failing_reconnects_then_restarts(self):
+    def test_outage_restarts_only_once_the_data_has_expired(self):
         rig = Rig()
         rig.start()
+        fetched_at = rig.device.seconds
         rig.network.failing = {"home", "river_week"}
-        out = rig.run(3 * 3600)
-        whats = [what for _, what in rig.network.log]
-        self.assertIn("reconnect", whats)
-        self.assertGreaterEqual(rig.device.restarts, 1)
+        out = rig.run(11.9 * 3600, 1)
+        self.assertEqual(rig.device.restarts, [])
+        self.assertIsNotNone(rig.store.get("home"))
+        self.assertIn(("reconnect"), [what for _, what in rig.network.log])
+        rig.run(3600, 1)
+        first = rig.device.restarts[0] - fetched_at
+        # What is lost is home's reading, which had just become unfit to show.
+        self.assertTrue(config.EXPIRE_SECONDS < first
+                        < config.EXPIRE_SECONDS + 400, first)
         self.assertIn("status 500", out)
         for secret in SETTINGS.values():
             self.assertNotIn(secret, out)
 
-    def test_amber_marker_once_data_is_stale(self):
+    def test_boot_without_internet_restarts_after_an_hour_not_in_a_loop(self):
+        rig = Rig()
+        rig.network.failing = {"home", "river_week"}
+        rig.start()
+        rig.run(3590, 1)
+        self.assertEqual(rig.device.restarts, [])
+        self.assertEqual(rig.screen, "aurora")
+        rig.run(200, 1)
+        self.assertTrue(3600 <= rig.device.restarts[0] < 3700,
+                        rig.device.restarts)
+
+    def test_reconnecting_keeps_the_data(self):
         rig = Rig()
         rig.start()
-        self.assertFalse(rig.marker())
         rig.network.failing = {"home"}
-        rig.run(3000)
-        self.assertTrue(rig.marker())
+        rig.run(2 * 3600, 1)
+        self.assertIn("reconnect", [what for _, what in rig.network.log])
+        self.assertIsNotNone(rig.store.get("home"))
+        self.assertEqual(rig.device.restarts, [])
 
-    def test_a_screen_that_crashes_is_passed_over(self):
-        class Broken(Still):
-            NAME = "right_now"
-            NEEDS = ()
-            STILL = False
+    def rig_with_everything(self):
+        rig = Rig(screens=(Everything, aurora),
+                  sources=tuple(source for source, _ in FIXTURES))
+        rig.network.failing = set(OPEN_METEO)
+        return rig
 
-            @staticmethod
-            def draw(s, store, now):
-                raise KeyError("oops")
+    def working(self, rig):
+        """Sources in season that are not failing."""
+        return {s.NAME for s, _ in FIXTURES} - OPEN_METEO
 
-        rig = Rig(screens=(clock, Broken, aurora))
+    def test_one_service_down_at_boot_still_gives_the_time_and_the_rest(self):
+        rig = self.rig_with_everything()
+        rig.start()
+        self.assertIsNotNone(rig.app.now())
+        self.assertEqual(rig.screen, "right_now")
+        for name in self.working(rig):
+            self.assertIsNotNone(rig.store.get(name), name)
+        fetched = rig.network.fetched()
+        self.assertEqual(fetched[:2], ["home", "river_week"])  # time early
+        self.assertEqual(len(set(fetched[:12])), 12)  # the sweep, each once
+        self.assertIn("reconnect", [what for _, what in rig.network.log])
+
+    def test_a_sweep_cut_short_resumes_where_it_stopped(self):
+        rig = self.rig_with_everything()
+        rig.network.failing = {s.NAME for s, _ in FIXTURES}
+        connect = rig.network.connect
+
+        def once():  # the network cannot be rejoined after the reconnect
+            rig.network.up = not any(
+                what == "reconnect" for _, what in rig.network.log)
+            return connect()
+
+        rig.network.connect = once
+        rig.start()
+        first = rig.network.fetched()
+        self.assertLess(len(first), 12)
+        rig.network.connect = connect
+        rig.network.up = True
+        rig.network.failing = set(OPEN_METEO)
+        rig.run(130)
+        later = rig.network.fetched()[len(first):]
+        self.assertNotIn(later[0], first)
+        for name in self.working(rig):
+            self.assertIsNotNone(rig.store.get(name), name)
+
+
+class Faulty:
+    """A screen whose draw or tick raises while told to."""
+
+    NEEDS = ()
+
+    def __init__(self, name, fault):
+        self.NAME = name
+        self.fault = fault
+        self.draws = 0
+
+    def draw(self, s, store, now):
+        self.draws += 1
+        if self.fault == "draw":
+            raise KeyError("secret")
+
+    def tick(self, s, store, now, t):
+        if self.fault == "tick":
+            raise KeyError("secret")
+
+
+class ScreenFaultTests(unittest.TestCase):
+    def rig(self, *screens):
+        rig = Rig(screens=screens + (aurora,))
         rig.network.up = False
         rig.device.set_epoch(NOW)
+        return rig
 
-        class Stop(Exception):
-            pass
-
-        def sleep(seconds):
-            rig.device.seconds += max(seconds, 0.25)
-            if rig.device.seconds > 120:
-                raise Stop
-
-        rig.device.sleep = sleep
-        out = rig.quiet(lambda: self.assertRaises(Stop, rig.app.run))
-        self.assertIn("KeyError", out)
+    def test_a_screen_that_crashes_is_passed_over(self):
+        rig = self.rig(clock, Faulty("right_now", "draw"))
+        out = rig.start() + rig.run(120)
+        self.assertIn("KeyError on right_now", out)
+        self.assertNotIn("secret", out)
         self.assertEqual(rig.screen, "clock")
-        self.assertEqual(rig.device.restarts, 0)
+        self.assertEqual(rig.device.restarts, [])
+
+    def test_aurora_when_every_screen_fails_to_draw(self):
+        faulty = (Faulty("clock", "draw"), Faulty("right_now", "draw"))
+        rig = self.rig(*faulty)
+        rig.start()
+        self.assertEqual(rig.screen, "aurora")
+        rig.run(1800)
+        self.assertEqual(rig.screen, "aurora")
+        self.assertEqual(rig.device.restarts, [])
+        for screen in faulty:
+            self.assertEqual(screen.draws, config.SCREEN_STRIKES)
+
+    def test_repeated_tick_failures_set_the_screen_aside_for_an_hour(self):
+        faulty = Faulty("clock", "tick")
+        rig = self.rig(faulty)
+        out = rig.start() + rig.run(1800)
+        self.assertEqual(faulty.draws, config.SCREEN_STRIKES)
+        self.assertEqual(out.count("KeyError"), config.SCREEN_STRIKES)
+        self.assertEqual(rig.screen, "aurora")
+        self.assertEqual(rig.device.restarts, [])
+        faulty.fault = None
+        rig.run(2000)
+        self.assertEqual(rig.screen, "clock")
+
+    def test_a_single_failure_is_forgotten_after_a_good_turn(self):
+        faulty = Faulty("clock", None)
+        other = Faulty("right_now", None)
+        rig = self.rig(faulty, other)
+        rig.start()
+        for _ in range(config.SCREEN_STRIKES + 1):
+            while rig.app.screen is None or rig.screen != "clock":
+                rig.run(1)
+            faulty.fault = "tick"
+            rig.run(1)
+            faulty.fault = None
+            draws = faulty.draws
+            rig.run(45)
+            self.assertGreater(faulty.draws, draws)
+
+
+class SameScreenTests(unittest.TestCase):
+    def test_the_only_screen_is_not_redrawn_until_what_it_shows_changes(self):
+        rig = Rig(screens=(clock, aurora))
+        rig.start()
+        draws = []
+        original = clock.draw
+
+        def draw(*args):
+            draws.append(rig.device.seconds)
+            original(*args)
+
+        with mock.patch.object(clock, "draw", draw):
+            rig.network.up = False
+            rig.run(600)
+            self.assertEqual(draws, [])
+            rig.run(13 * 3600, 1)
+        # Once for stale, once for expired and once for the new day.
+        self.assertEqual(len(draws), 3, draws)
+        self.assertEqual(rig.screen, "clock")
+
+
+class MotionTests(unittest.TestCase):
+    def test_elapsed_time_wraps_before_it_loses_precision(self):
+        rig = Rig()
+        rig.start()
+        rig.device.keys = ["down"]
+        rig.run(1)
+        times = []
+        with mock.patch.object(aurora, "tick",
+                               lambda s, store, now, t: times.append(t)):
+            rig.device.seconds += 30 * 86400 + 0.125
+            rig.run(2)
+        self.assertTrue(times)
+        for t in times:
+            self.assertTrue(0 <= t < config.MOTION_WRAP_MS / 1000, t)
 
 
 if __name__ == "__main__":

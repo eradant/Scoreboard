@@ -4,6 +4,7 @@ The fakes take only the arguments the real modules take, so that a slip in a
 board-only file fails here and not on the panel.
 """
 
+import ast
 import contextlib
 import io
 import json
@@ -241,10 +242,15 @@ class BoardTests(unittest.TestCase):
 
     def test_every_screen_module_is_registered(self):
         with open(os.path.join(ROOT, "code.py")) as f:
-            line = [text for text in f if text.startswith("SCREENS = ")][0]
-        for name in os.listdir(os.path.join(ROOT, "screens")):
-            if name.endswith(".py") and name != "__init__.py":
-                self.assertIn(name[:-3], line)
+            tree = ast.parse(f.read())
+        [screens] = [
+            node.value for node in tree.body
+            if isinstance(node, ast.Assign)
+            and getattr(node.targets[0], "id", None) == "SCREENS"]
+        modules = {name[:-3]
+                   for name in os.listdir(os.path.join(ROOT, "screens"))
+                   if name.endswith(".py") and name != "__init__.py"}
+        self.assertEqual({item.id for item in screens.elts}, modules)
 
     def test_board_files_compile_and_are_deployed(self):
         with open(os.path.join(ROOT, "tools", "deploy.sh")) as f:

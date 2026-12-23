@@ -1,6 +1,10 @@
+import contextlib
+import io
 import os
 import sys
+import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(ROOT)
@@ -75,36 +79,106 @@ class DueTests(unittest.TestCase):
 
 
 class HealthTests(unittest.TestCase):
-    def fail(self, health, names, connected=True, every=("a", "b")):
-        return [health.failed(name, connected, every) for name in names]
+    """Reconnect after 3 failures in a row. A round is over once every source
+    has failed; restart after 10 rounds with no success, but never while data
+    is unexpired, never within an hour of starting and never without Wi-Fi."""
 
-    def test_reconnect_every_three_then_restart_after_ten(self):
-        actions = self.fail(net.Health(), ["a", "b"] * 5)
-        self.assertEqual(actions, [None, None, "reconnect"] * 3 + ["restart"])
+    def fail(self, health, names, wifi=True, data=False, up=3600):
+        return [health.failed(name, wifi, ("a", "b"), data, up)
+                for name in names]
 
-    def test_success_starts_the_count_again(self):
+    def test_reconnect_every_three_failures(self):
+        actions = self.fail(net.Health(), ["a"] * 9)
+        self.assertEqual(actions, [None, None, "reconnect"] * 3)
+
+    def test_restart_at_the_end_of_the_tenth_round(self):
+        actions = self.fail(net.Health(), ["a", "b"] * 10)
+        self.assertNotIn("restart", actions[:19])
+        self.assertEqual(actions[19], "restart")
+
+    def test_a_round_needs_every_source(self):
         health = net.Health()
-        self.fail(health, ["a", "b"])
+        self.assertNotIn("restart", self.fail(health, ["a"] * 50))
+        # Repeats of one source do not make rounds: b has failed only 9 times.
+        self.assertNotIn("restart", self.fail(health, ["b", "a", "a"] * 9))
+        self.assertIn("restart", self.fail(health, ["b"]))
+
+    def test_success_starts_the_rounds_again(self):
+        health = net.Health()
+        self.fail(health, ["a", "b"] * 9)
         health.ok()
-        self.assertEqual(self.fail(health, ["a", "b"]), [None, None])
+        self.assertNotIn("restart", self.fail(health, ["a", "b"] * 9))
 
-    def test_no_restart_while_some_source_has_not_failed(self):
-        self.assertNotIn("restart", self.fail(net.Health(), ["a"] * 30))
+    def test_no_restart_while_data_is_unexpired(self):
+        health = net.Health()
+        self.assertNotIn("restart",
+                         self.fail(health, ["a", "b"] * 30, data=True))
+        self.assertEqual(self.fail(health, ["a"]), ["restart"])
 
-    def test_no_restart_without_wifi(self):
-        actions = self.fail(net.Health(), ["a", "b"] * 10, connected=False)
-        self.assertNotIn("restart", actions)
+    def test_no_restart_within_an_hour_of_starting(self):
+        health = net.Health()
+        self.assertNotIn("restart",
+                         self.fail(health, ["a", "b"] * 30, up=3599))
+        self.assertEqual(self.fail(health, ["a"]), ["restart"])
+
+    def test_no_restart_or_rounds_without_wifi(self):
+        health = net.Health()
+        self.assertNotIn("restart",
+                         self.fail(health, ["a", "b"] * 30, wifi=False))
+        self.assertNotIn("restart", self.fail(health, ["a", "b"] * 9))
 
     def test_during_failures_the_untried_sources_are_tried_too(self):
         health, s = net.Health(), store()
         s.put("b", {}, NOW)
         s.put("c", {}, NOW)
         s.tried("a", NOW)
-        health.failed("a", True, ("a", "b", "c"))
+        self.fail(health, ["a"])
         self.assertIsNone(health.choose((A, B, C), s, NOW + 1))
-        source, waited = health.choose((A, B, C), s,
+        source, waited = health.choose((A, B), s,
                                        NOW + config.RETRY_SECONDS + 5)
         self.assertEqual((source.NAME, waited), ("b", 5))
+
+    def test_a_source_overdue_longer_than_the_probe_goes_first(self):
+        health, s = net.Health(), store()
+        s.put("b", {}, NOW)
+        s.put("c", {}, NOW - 10000)
+        s.tried("a", NOW)
+        self.fail(health, ["a"])
+        source, waited = health.choose((A, B, C), s,
+                                       NOW + config.RETRY_SECONDS + 5)
+        self.assertEqual(source.NAME, "c")
+
+
+class FetchTests(unittest.TestCase):
+    def fetch(self, date):
+        class Response:
+            status_code = 200
+            headers = {"date": date}
+
+            def json(self):
+                return {"n": 1}
+
+            def close(self):
+                pass
+
+        class Session:
+            def get(self, url, **kwargs):
+                return Response()
+
+        source = Source("a")
+        source.parse = lambda doc, settings: doc["n"]
+        rtc = types.ModuleType("rtc")
+        rtc.RTC = object
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, {"rtc": rtc}), \
+                mock.patch.object(net, "_new_connection", Session), \
+                contextlib.redirect_stdout(out):
+            return net.fetch(source, {}), out.getvalue()
+
+    def test_a_malformed_date_does_not_lose_the_reply(self):
+        data, out = self.fetch("yesterday-ish")
+        self.assertEqual(data, 1)
+        self.assertIn("ValueError", out)
 
 
 if __name__ == "__main__":

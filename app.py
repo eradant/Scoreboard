@@ -10,6 +10,7 @@ import gc
 import config
 import gfx
 import net
+import timeutil
 
 class App:
     def __init__(self, surface, store, rotation, sources, time_source, device,
@@ -27,7 +28,11 @@ class App:
         self._changed_at = 0  # ms, when its ten seconds began
         self._drawn_at = 0  # ms, when its motion began
         self._joined_at = None  # ms of the last attempt to join Wi-Fi
-        self._swept_at = None  # ms of the last try to get the time
+        self._swept_at = None  # ms when the last sweep ended
+        self._sweep_from = 0  # index in sources where the next sweep starts
+        self._booted_at = device.ms()
+        self._seen = None  # what the panel's picture was drawn from
+        self._strikes = {}  # screen name -> (failed turns running, ms)
 
     def now(self):
         """The epoch, or None while the clock has not been set."""
@@ -56,12 +61,16 @@ class App:
         except net.FetchError as error:
             print("fetch failed:", source.NAME, error)
             self.device.light("error")
-            self.store.tried(source.NAME, self.device.epoch())
-            names = [s.NAME for s in self._wanted()]
-            action = self.health.failed(source.NAME, self.network.connected(),
-                                        names)
+            epoch = self.device.epoch()
+            self.store.tried(source.NAME, epoch)
+            names = ([s.NAME for s in self._wanted()]
+                     or [self.time_source.NAME])
+            action = self.health.failed(
+                source.NAME, self.network.connected(), names,
+                any(not self.store.expired(name, epoch) for name in names),
+                (self.device.ms() - self._booted_at) // 1000)
             if action == "restart":
-                print("every source is failing, restarting")
+                print("nothing left to show from any source, restarting")
                 self.device.restart()
             elif action == "reconnect":
                 self.network.reconnect()
@@ -72,13 +81,32 @@ class App:
         self.device.light("off")
 
     def _sweep(self):
-        """Fetch everything the screens in season show, one after another."""
-        for source in self._wanted():
+        """Fetch everything the screens in season show, one after another.
+
+        It starts after the last source tried, so that one cut short by the
+        network gets to the rest next time.
+        """
+        count = len(self.sources)
+        start = self._sweep_from
+        asked_time = False
+        for offset in range(count):
+            index = (start + offset) % count
+            source = self.sources[index]
             # The season is only known once a reply has given the time.
-            if source in self._wanted() and self.network.connected():
-                self._fetch(source)
-        if self.now() is None and self.network.connected():
+            if (source.NAME not in self.rotation.wanted(self.now())
+                    or (asked_time and source is self.time_source)):
+                continue
+            if not self._join():  # joins again at once after a reconnect
+                break
+            self._sweep_from = (index + 1) % count
+            asked_time = asked_time or source is self.time_source
+            self._fetch(source)
+            if self.now() is None and not asked_time and self._join():
+                asked_time = True
+                self._fetch(self.time_source)
+        if self.now() is None and not asked_time and self._join():
             self._fetch(self.time_source)
+        self._swept_at = self.device.ms()
 
     def start(self):
         s = self.surface
@@ -94,31 +122,90 @@ class App:
         for name in names:
             if (self.store.stale(name, now)
                     and not self.store.expired(name, now)):
-                self.surface.rect(gfx.WIDTH - 2, gfx.HEIGHT - 2, 2, 2, gfx.SUN)  # amber
+                self.surface.rect(gfx.WIDTH - 2, gfx.HEIGHT - 2, 2, 2,
+                                  gfx.SUN)  # amber
                 return
+
+    def _aside(self, screen):
+        """True while a screen that keeps failing is left out."""
+        strikes, at = self._strikes.get(screen.NAME, (0, 0))
+        return (strikes >= config.SCREEN_STRIKES
+                and self.device.ms() - at < config.SCREEN_ASIDE_SECONDS * 1000)
+
+    def _strike(self, screen, error):
+        strikes = self._strikes.get(screen.NAME, (0, 0))[0] + 1
+        self._strikes[screen.NAME] = (strikes, self.device.ms())
+        # The type only: a message could repeat a private setting.
+        print("error:", type(error).__name__, "on", screen.NAME)
+        self.screen = None
+
+    def _looks(self, screen, now):
+        """Changes when a screen's picture would, its own motion aside."""
+        if now is None or screen.NAME == "aurora":
+            return None
+        readings = []
+        for name in screen.NEEDS + getattr(screen, "USES", ()):
+            age = self.store.age(name, now)
+            readings.append(None if age is None else
+                            (now - age, self.store.stale(name, now),
+                             self.store.expired(name, now)))
+        return timeutil.local(now)[:3], tuple(readings)
+
+    def _put_up(self, screen, now):
+        """Draw a screen unless it is up already; False if it fails to."""
+        looks = self._looks(screen, now)
+        if screen is self.screen and looks == self._seen:
+            return True
+        self.screen = screen
+        try:
+            screen.draw(self.surface, self.store, now)
+        except Exception as error:
+            if screen.NAME == "aurora":
+                raise  # there is nothing to stand in for it
+            self._strike(screen, error)
+            return False
+        self._seen = looks
+        self._drawn_at = None  # its motion has yet to start
+        if now is not None:
+            self._mark_stale(screen, now)
+        self.device.show()
+        return True
+
+    def _show_next(self, now):
+        """Put up the next screen that works, or Aurora if none does."""
+        screen = None
+        if now is not None and not self.rotation.aurora_on:
+            screen = self.rotation.alert(self.store, now)
+        failed = set()
+        for _ in range(len(config.EVERY_LOOP) + len(config.TAKE_TURNS)):
+            screen = screen or self.rotation.next(self.store, now)
+            if screen.NAME not in failed and not self._aside(screen):
+                if self._put_up(screen, now):
+                    return
+                failed.add(screen.NAME)
+            screen = None
+        self._put_up(self.rotation.fallback(), now)
 
     def change(self, by_button=False):
         """Put up the next screen, then download behind it if something is due.
 
         A button press gets its screen without waiting for a download.
         """
-        now = self.now()
-        screen = None
-        if now is not None and not self.rotation.aurora_on:
-            screen = self.rotation.alert(self.store, now)
-        screen = screen or self.rotation.next(self.store, now)
-        self._changed_at = self.device.ms()
-        if screen is self.screen and screen.NAME == "aurora":
-            return  # already running; drawing it again would make it jump
-        self.screen = screen  # before draw, so that an error names it
-        screen.draw(self.surface, self.store, now)
-        if now is not None:
-            self._mark_stale(screen, now)
-        self.device.show()
-        if not by_button and screen.NAME != "aurora":
-            self._fetch_behind(screen)
+        ms = self.device.ms()
+        if (self.screen is not None
+                and ms - self._changed_at >= config.SCREEN_SECONDS * 1000):
+            self._strikes.pop(self.screen.NAME, None)  # it had a good turn
+        self._changed_at = ms
+        before = self.screen
+        self._show_next(self.now())
+        redrawn = self._drawn_at is None
+        if self.screen is before and not redrawn and before.NAME == "aurora":
+            return  # carries on untouched
+        if not by_button and self.screen.NAME != "aurora":
+            self._fetch_behind(self.screen)
             self._changed_at = self.device.ms()
-        self._drawn_at = self.device.ms()
+        if redrawn:
+            self._drawn_at = self.device.ms()
 
     def _fetch_behind(self, screen):
         """At most one download, while the new screen stands still."""
@@ -141,7 +228,6 @@ class App:
             if (self._swept_at is None
                     or ms - self._swept_at >= config.RETRY_SECONDS * 1000):
                 if self._join():
-                    self._swept_at = ms
                     self._sweep()
         else:
             source = net.urgent(self._wanted(), self.store, now)
@@ -163,14 +249,23 @@ class App:
                     and ms - self._changed_at >= config.SCREEN_SECONDS * 1000)):
             self.change()
             return
-        self.screen.tick(self.surface, self.store, self.now(),
-                         (ms - self._drawn_at) / 1000)
-        self.device.show()
+        # Wrapped while still an integer, to keep the fraction exact.
+        elapsed = (ms - self._drawn_at) % config.MOTION_WRAP_MS
+        try:
+            self.screen.tick(self.surface, self.store, self.now(),
+                             elapsed / 1000)
+            self.device.show()
+        except Exception as error:
+            if self.screen.NAME == "aurora":
+                raise
+            self._strike(self.screen, error)
+            return
         if self.screen.NAME == "aurora":
             self._during_aurora()
 
     def run(self):
-        """Never returns. A screen that crashes is passed over."""
+        """Never returns. Screens that fail are dealt with in change and step;
+        this catches the rest."""
         errors = 0
         started = False
         while True:

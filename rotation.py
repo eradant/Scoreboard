@@ -12,6 +12,7 @@ class Rotation:
         self._turn = 0  # where TAKE_TURNS carries on in the next loop
         self._current = None  # the screen last given out, Aurora aside
         self._resume = None  # to show again after Aurora
+        self._standing_in = False  # Aurora is up only for want of another
         self.aurora_on = False
 
     def _in_season(self, name, month):
@@ -57,15 +58,23 @@ class Rotation:
 
     def next(self, store, now):
         """The screen to show now; Aurora when now is None or nothing is ready."""
-        if self.aurora_on or now is None:
+        if self.aurora_on:
             return self._screens["aurora"]
+        if now is None:
+            return self.fallback()
         name, self._resume = self._resume, None
         if name is None or not self._ready(name, store, now):
             name = self._next_in_loop(store, now)
         if name is None:
-            return self._screens["aurora"]
+            return self.fallback()
         self._current = name
+        self._standing_in = False
         return self._screens[name]
+
+    def fallback(self):
+        """Aurora, to stand in when no other screen can be shown."""
+        self._standing_in = True
+        return self._screens["aurora"]
 
     def _next_in_loop(self, store, now):
         for _ in range(2):  # what is left of this loop, then a new one
@@ -83,6 +92,8 @@ class Rotation:
 
     def press_down(self, now):
         """Aurora on, or off and back to the screen it interrupted."""
+        if self._standing_in:
+            return  # it is up already, and must not stay on once others can show
         self.aurora_on = not self.aurora_on
         self._resume = None if self.aurora_on else self._current
 

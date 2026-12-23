@@ -75,10 +75,21 @@ RETRY_SECONDS = 60  # before a source that failed is tried again
 URGENT_SECONDS = 3600  # Aurora is interrupted this long before data expires
 FETCH_TIMEOUT = 15
 RECONNECT_AFTER = 3  # consecutive failures before rebuilding the network
-RESTART_AFTER = 10  # consecutive failures before restarting the board
+# A restart needs this many rounds with no success, a round being over once
+# every source has failed; and no unexpired data; and this much uptime, so
+# that a board without internet does not restart over and over.
+RESTART_ROUNDS = 10
+RESTART_UPTIME_SECONDS = 3600
 WIFI_TIMEOUT = 5  # for one attempt to join
 WIFI_RETRY_SECONDS = 120
 TIME_KNOWN_EPOCH = 1767225600  # a clock before 2026 has not been set
 
 # Main loop.
 FRAME_SECONDS = 0.06  # about 16 frames a second
+# A screen's motion time starts over after this long, while it is still exact
+# in the board's single precision. Aurora comes round a whole number of times.
+MOTION_WRAP_MS = 1200000
+RESTART_AFTER = 10  # errors in a row outside the screens before restarting
+# A screen that fails this many turns running is left out for a while.
+SCREEN_STRIKES = 3
+SCREEN_ASIDE_SECONDS = 3600

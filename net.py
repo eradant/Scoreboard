@@ -79,12 +79,16 @@ def _new_connection():
 
 
 def _set_clock(headers):
+    """Set the clock from a reply's Date header, if it can be read."""
     import rtc
-    for key, value in headers.items():
-        if key.lower() == "date":
-            epoch = timeutil.parse_http_date(value)
-            if abs(epoch - int(time.time())) > 2:
-                rtc.RTC().datetime = time.localtime(epoch)
+    try:
+        for key, value in headers.items():
+            if key.lower() == "date":
+                epoch = timeutil.parse_http_date(value)
+                if abs(epoch - int(time.time())) > 2:
+                    rtc.RTC().datetime = time.localtime(epoch)
+    except Exception as error:  # the reply itself is still good
+        print("clock not set:", type(error).__name__)
 
 
 def fetch(source, settings):
@@ -156,25 +160,32 @@ def urgent(sources, store, now):
 
 
 class Health:
-    """Counts failures in a row, to decide when to reconnect or restart."""
+    """Counts failures since the last success, to reconnect or restart."""
 
     def __init__(self):
         self.ok()
 
     def ok(self):
         self._failures = 0
-        self._failing = set()
+        self._failing = set()  # sources that have failed in this round
+        self._rounds = 0
 
-    def failed(self, name, wifi_up, names):
+    def failed(self, name, wifi_up, names, has_data, uptime):
         """Count a failure; "restart", "reconnect" or None.
 
-        names are all the sources in use. Restarting is kept for when Wi-Fi is
-        up and yet every one of them fails.
+        names are all the sources in use; a round is over once each has failed.
+        has_data says that one of them still has data fit to show, which a
+        restart would throw away. uptime is in seconds.
         """
         self._failures += 1
-        self._failing.add(name)
-        if (self._failures >= config.RESTART_AFTER and wifi_up
-                and all(n in self._failing for n in names)):
+        if wifi_up:
+            self._failing.add(name)
+            if all(n in self._failing for n in names):
+                self._rounds += 1
+                self._failing = set()
+        if (wifi_up and not has_data
+                and self._rounds >= config.RESTART_ROUNDS
+                and uptime >= config.RESTART_UPTIME_SECONDS):
             return "restart"
         if self._failures % config.RECONNECT_AFTER == 0:
             return "reconnect"
@@ -185,13 +196,16 @@ class Health:
 
         While downloads are failing, a source that has not failed yet is tried
         even before it is due, to tell one broken source from a broken network.
+        One that has been due for longer still goes first.
         """
+        source = due(sources, store, now)
+        waited = -1 if source is None else overdue(source, store, now)
         ages = [store.since_failure(name, now) for name in self._failing]
         ages = [age for age in ages if age is not None]
         if ages and min(ages) >= config.RETRY_SECONDS:
-            for source in sources:
-                if source.NAME not in self._failing:
-                    return source, min(ages) - config.RETRY_SECONDS
-        source = due(sources, store, now)
-        return None if source is None else (source,
-                                            overdue(source, store, now))
+            probe_waited = min(ages) - config.RETRY_SECONDS
+            if probe_waited >= waited:
+                for probe in sources:
+                    if probe.NAME not in self._failing:
+                        return probe, probe_waited
+        return None if source is None else (source, waited)

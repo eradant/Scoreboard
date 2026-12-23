@@ -8,6 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(ROOT)
 sys.path.append(os.path.join(ROOT, "tools"))
 
+import config
 import gfx
 import timeutil
 from fakes import NOW, Bitmap, Palette, fixture_store
@@ -218,6 +219,35 @@ class AuroraTests(unittest.TestCase):
 
         self.assertLess(brightness(0), brightness(31))
         self.assertLess(brightness(63), brightness(31))
+
+    def palette(self, s, t):
+        self.aurora.tick(s, None, None, t)
+        return [s.palette[i] for i in range(241)]
+
+    def assert_close(self, a, b):
+        """No channel differs by more than one of the panel's levels."""
+        for x, y in zip(a, b):
+            for shift in (16, 8, 0):
+                self.assertLessEqual(
+                    abs((x >> shift & 255) - (y >> shift & 255)), 37)
+
+    def test_glides_between_the_color_steps(self):
+        s = drawn(self.aurora, fixture_store())
+        # One second holds under 5 of the 48 steps but about 16 frames.
+        frames = [self.palette(s, i * 0.06) for i in range(17)]
+        changes = sum(a != b for a, b in zip(frames, frames[1:]))
+        self.assertGreaterEqual(changes, 14)
+        for a, b in zip(frames, frames[1:]):
+            self.assert_close(a, b)
+
+    def test_loops_without_a_jump_where_the_time_wraps(self):
+        s = drawn(self.aurora, fixture_store())
+        wrap = config.MOTION_WRAP_MS / 1000
+        first = self.palette(s, 0)
+        last = self.palette(s, wrap - 0.001)
+        self.assert_close(last, first)
+        self.palette(s, 5)
+        self.assertEqual(self.palette(s, wrap), first)
 
     def test_needs_no_data_or_time(self):
         self.assertEqual(self.aurora.NEEDS, ())
