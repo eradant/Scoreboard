@@ -3,7 +3,7 @@
 import math
 
 import gfx
-import timeutil
+import sky
 
 NAME = "right_now"
 NEEDS = ("home",)
@@ -41,12 +41,7 @@ def group(code):
 
 
 def _night(store, now):
-    try:
-        lat = float(store.settings["HOME_LAT"])
-        lon = float(store.settings["HOME_LON"])
-    except (KeyError, ValueError):
-        return not 7 <= timeutil.local(now)[3] < 18
-    rise, sets = timeutil.sun(*(timeutil.local(now)[:3] + (lat, lon)))
+    rise, sets = sky.sun_times(store.settings, now)
     return not rise <= now < sets
 
 

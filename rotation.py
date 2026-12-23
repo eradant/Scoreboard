@@ -26,9 +26,12 @@ class Rotation:
 
     def _ready(self, name, store, now):
         screen = self._screens.get(name)
-        return (screen is not None
-                and not any(store.expired(source, now)
-                            for source in screen.NEEDS))
+        if screen is None or any(store.expired(source, now)
+                                 for source in screen.NEEDS):
+            return False
+        # A screen with ready() can have nothing to show whatever has arrived.
+        ready = getattr(screen, "ready", None)
+        return ready is None or ready(store, now)
 
     def _every_loop(self, month):
         c = self._config

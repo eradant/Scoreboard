@@ -1,18 +1,64 @@
 #!/usr/bin/env python3
-"""Write tables.py from the saved downloads it is calculated from.
+"""Write tables.py: river medians, sky events and planets.
 
     tools/make_tables.py
 
-Runs on the Mac only; the board gets tables.py.
+Runs on the Mac only, with no network; the board gets tables.py.
 """
 
+import calendar
 import os
+import time
 
 import fakes  # also puts the project root on the import path
 import config
+import timeutil
 
 _MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _MEDIANS = os.path.join(fakes.ROOT, "tests", "fixtures", "usgs_medians.rdb")
+_HORIZONS = os.path.join(fakes.ROOT, "tests", "fixtures",
+                         "horizons_planets.txt")
+
+# Meteor showers: the local date of the evening the peak night starts.
+# Sources, opened 2026-12-22:
+#   IMO 2026 https://imo.net/files/meteor-shower/cal2026.pdf
+#   IMO 2027 https://imo.net/files/meteor-shower/cal2027.pdf
+#   AMS      https://www.amsmeteors.org/calendar/
+# The two agree on the night, except for the 2027 Lyrids, where the IMO's
+# maximum (April 23 01:40 UT) falls on the evening of the 22nd and the AMS
+# names the night before; the IMO is followed. Neither had published 2028 yet
+# (imo.net/files/meteor-shower/cal2028.pdf was not there), so no 2028 showers
+# are listed. Add them here when the calendar is out.
+_SHOWERS = (
+    (2026, 12, 13, "GEMINIDS"),
+    (2027, 1, 3, "QUADRANTIDS"),
+    (2027, 4, 22, "LYRIDS"),
+    (2027, 5, 5, "ETA AQUARIIDS"),
+    (2027, 8, 12, "PERSEIDS"),
+    (2027, 10, 21, "ORIONIDS"),
+    (2027, 12, 13, "GEMINIDS"),
+)
+# Eclipses of which more than a penumbra can be seen from southern Oregon, by
+# local date. Candidates from NASA's catalogs, opened 2026-12-22:
+#   https://eclipse.gsfc.nasa.gov/LEdecade/LEdecade2021.html
+#   https://eclipse.gsfc.nasa.gov/SEdecade/SEdecade2021.html
+# Checked with JPL Horizons at 42.43 N, 123.32 W.
+#   2028 Jan 12 04:14 UT partial lunar: moon 29 to 40 degrees up.
+#   2028 Dec 31 total lunar: from here only the partial phase, from about
+#     7:08 AM until the moon sets about 7:45, before totality.
+# Not seen: 2028 Jul 6 lunar (moon 47 degrees or more below the horizon); the
+# solar eclipses of 2027 Feb 6, 2027 Aug 2, 2028 Jan 26 and 2028 Jul 22 (with
+# the sun up, the two disks never touch). The 2027 lunar ones are penumbral.
+_ECLIPSES = (
+    (2028, 1, 11, "PARTIAL LUNAR ECLIPSE"),
+    (2028, 12, 31, "PARTIAL LUNAR ECLIPSE"),
+)
+
+# A planet counts as up when it is this high while the sun is this low.
+_PLANET_DEGREES = 10
+_SUN_DEGREES = -6
+_PLANETS = ("mercury", "venus", "mars", "jupiter", "saturn")
+_STEP_SECONDS = 20 * 60  # between the values in the Horizons file
 
 
 def medians(path, site):
@@ -27,6 +73,37 @@ def medians(path, site):
     return {(int(row[at["month_nu"]]), int(row[at["day_nu"]])):
             int(round(float(row[at["p50_va"]])))
             for row in rows[1:] if row[at["site_no"]] == site}
+
+
+def planet_text(samples):
+    """"PM VENUS MARS\nAM JUPITER" from {body: [(epoch, elevation)]} of one
+    day, the sun among the bodies. PM is after local noon."""
+    dark = {epoch for epoch, elevation in samples["sun"]
+            if elevation <= _SUN_DEGREES}
+    lines = []
+    for half, after_noon in (("PM", True), ("AM", False)):
+        up = [name.upper() for name in _PLANETS
+              if any(elevation >= _PLANET_DEGREES and epoch in dark
+                     and (timeutil.local(epoch)[3] >= 12) == after_noon
+                     for epoch, elevation in samples.get(name, ()))]
+        if up:
+            lines.append(" ".join([half] + up))
+    return "\n".join(lines) or "NO PLANETS UP"
+
+
+def planets(path):
+    """{(year, month): text} from the saved Horizons elevations."""
+    months = {}
+    with open(path) as f:
+        for line in f:
+            if line.startswith("#"):
+                continue
+            body, start, values = line.split()
+            epoch = calendar.timegm(time.strptime(start, "%Y-%m-%dT%H:%M"))
+            months.setdefault(timeutil.local(epoch)[:2], {})[body] = [
+                (epoch + i * _STEP_SECONDS, float(value))
+                for i, value in enumerate(values.split(","))]
+    return {month: planet_text(samples) for month, samples in months.items()}
 
 
 def render():
@@ -46,6 +123,19 @@ def render():
         lines.append("    %s," % ", ".join(
             str(flow) for flow in flows[start:start + 10]))
     lines.append(")")
+    lines += ["",
+              "# Meteor shower peak nights and eclipses, in date order. Sources are in",
+              "# tools/make_tables.py.",
+              "SKY_EVENTS = ("]
+    lines += ['    (%d, %d, %d, "%s"),' % event
+              for event in sorted(_SHOWERS + _ECLIPSES)]
+    lines += [")",
+              "",
+              "# Planets up at mid-month, from tests/fixtures/horizons_planets.txt.",
+              "PLANETS = {"]
+    for month, text in sorted(planets(_HORIZONS).items()):
+        lines.append('    (%d, %d): "%s",' % (month + (text.replace("\n", "\\n"),)))
+    lines.append("}")
     return "\n".join(lines) + "\n"
 
 

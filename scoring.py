@@ -1,4 +1,5 @@
-"""Which mountain is worth the drive on Saturday."""
+"""Which mountain is worth the drive on Saturday, and which hours today or
+tomorrow are best to be out."""
 
 import config
 import snow
@@ -45,3 +46,34 @@ def rank(store, now):
         # place keeps ties in config order: the board's sort does not.
         ranked.append((score is None, -(score or 0), place, key, inches, score))
     return [entry[3:] for entry in sorted(ranked)]
+
+
+def _comfort(temp, snow_in, rain_in, wind, aqi):
+    """How good an hour is to be out, from 100 down to 0."""
+    score = 100 - 2 * max(45 - temp, temp - 75, 0) - 3 * max(wind - 10, 0)
+    if snow_in > 0 or rain_in > 0:
+        score -= 40
+    if aqi is not None:
+        score -= 0.5 * max(aqi - 50, 0)
+    return max(score, 0)
+
+
+def best_window(hours, aqi, rise, set):
+    """(start_hour, end_hour, scores) of the best two hours of daylight.
+
+    hours are those of the "home" data and aqi may be None. The hours returned
+    are local, 13 and 15 for 1 to 3 PM; scores is [(epoch, score)] of every
+    daylight hour. None if no two adjoining daylight hours are given.
+    """
+    scores = sorted(
+        (epoch, _comfort(temp, snow_in, rain_in, wind, aqi))
+        for epoch, temp, snow_in, rain_in, wind, _ in hours
+        if rise <= epoch + 1800 <= set)
+    best = None
+    for (epoch, first), (after, second) in zip(scores, scores[1:]):
+        if after - epoch == 3600 and (best is None or first + second > best[0]):
+            best = (first + second, epoch)
+    if best is None:
+        return None
+    start = timeutil.local(best[1])[3]
+    return start, start + 2, scores

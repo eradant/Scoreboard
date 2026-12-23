@@ -13,9 +13,14 @@ _PDT = -7 * 3600
 _SATURDAY = 5  # Monday is 0
 WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 _MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
+MONTHS = tuple(_MONTHS[i:i + 3].upper() for i in range(0, 36, 3))
 
-_NEW_MOON = 1768733044  # mean new moon of 2026-01-18
-_SYNODIC_SECONDS = 2551443  # mean time from one new moon to the next
+_J2000_NOON = 946728000  # 2000-01-01 12:00 UTC
+# The moon's mean elongation and anomaly and the sun's mean anomaly: each at
+# J2000 and per day, in millionths of a degree, so that they stay integers.
+_ELONGATION = (297850192, 12190749)
+_MOON_ANOMALY = (134963396, 13064993)
+_SUN_ANOMALY = (357529109, 985600)
 
 
 def _days_from_civil(year, month, day):
@@ -132,6 +137,22 @@ def next_saturday(epoch):
     return _civil_from_days(_local_days(epoch) + days_to_saturday(epoch))
 
 
+def days_to(epoch, year, month, day):
+    """Days from today to that date; negative once it has passed."""
+    return _days_from_civil(year, month, day) - _local_days(epoch)
+
+
+def clock_text(hour, minute):
+    """"6:12", on a twelve hour clock."""
+    return "%d:%02d" % (hour % 12 or 12, minute)
+
+
+def hour_label(epoch):
+    """"6P", the hour on a twelve hour clock."""
+    hour = local(epoch)[3]
+    return "%d%s" % (hour % 12 or 12, "A" if hour < 12 else "P")
+
+
 def days_until(epoch, month, day):
     """Days from today to the next month/day; 0 when it is today."""
     today = _local_days(epoch)
@@ -168,7 +189,24 @@ def sun(year, month, day, lat, lon):
 
 
 def moon(epoch):
-    """(percent_lit, waxing), from the mean lunar month."""
-    age = (epoch - _NEW_MOON) % _SYNODIC_SECONDS
-    lit = (1 - math.cos(2 * math.pi * (age / _SYNODIC_SECONDS))) * 50
-    return int(lit + 0.5), age * 2 < _SYNODIC_SECONDS
+    """(percent_lit, waxing), from the main terms of the moon's orbit."""
+    seconds = epoch - _J2000_NOON
+
+    def angle(element):
+        start, rate = element
+        return math.radians(
+            (start + rate * seconds // DAY) % 360000000 / 1000000)
+
+    elongation = angle(_ELONGATION)
+    moon_anomaly = angle(_MOON_ANOMALY)
+    sun_anomaly = angle(_SUN_ANOMALY)
+    # The sun-moon angle seen from the moon, in degrees (Meeus, chapter 48).
+    phase = (180 - math.degrees(elongation)
+             - 6.289 * math.sin(moon_anomaly)
+             + 2.1 * math.sin(sun_anomaly)
+             - 1.274 * math.sin(2 * elongation - moon_anomaly)
+             - 0.658 * math.sin(2 * elongation)
+             - 0.214 * math.sin(2 * moon_anomaly)
+             - 0.11 * math.sin(elongation))
+    lit = (1 + math.cos(math.radians(phase))) * 50
+    return int(lit + 0.5), (180 - phase) % 360 < 180

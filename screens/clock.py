@@ -7,8 +7,6 @@ NAME = "clock"
 NEEDS = ()
 USES = ("home",)
 
-_MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-           "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 _SNOW = 0x24496D
 _FLAKES = 16
 
@@ -18,8 +16,7 @@ _shown = None  # (hour, minute) on the panel
 
 def _time(s, clock):
     """The large time, whitest at the top."""
-    hour, minute = clock
-    s.text("%d:%02d" % (hour % 12 or 12, minute), 64, 10,
+    s.text(timeutil.clock_text(*clock), 64, 10,
            lambda k: gfx.mix(gfx.WHITE, gfx.ICE, k), 4, 0.5)
 
 
@@ -30,7 +27,7 @@ def draw(s, store, now):
     _, month, day, hour, minute, weekday = timeutil.local(now)
     _shown = (hour, minute)
     _time(s, _shown)
-    date = (timeutil.WEEKDAYS[weekday], _MONTHS[month - 1], day)
+    date = (timeutil.WEEKDAYS[weekday], timeutil.MONTHS[month - 1], day)
     s.text("%s %s %d" % date, 4, 52, gfx.DIM)
     if not store.expired("home", now):
         temp = store.get("home")["temp"]

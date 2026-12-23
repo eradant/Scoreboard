@@ -220,9 +220,10 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertGreater(board.refreshes, 500)  # about 15 to 20 a second
         self.assertEqual(board.presses, [])
-        # At start up, each once: home, three river and five snow sources.
-        self.assertEqual(len(board.requests), 9)
-        self.assertEqual(board.closed, 9)
+        # At start up, each once: home, air, passes, three river and five
+        # snow sources.
+        self.assertEqual(len(board.requests), 11)
+        self.assertEqual(board.closed, 11)
         self.assertEqual(board.epoch, NOW)
         self.assertEqual(board.wifi_connects, [5])
         self.assertIn((0, 0, 255), board.colors)

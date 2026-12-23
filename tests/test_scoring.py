@@ -157,5 +157,52 @@ class SharedTests(unittest.TestCase):
             self.assertEqual(snow.current(date, TUESDAY), current, date)
 
 
+class BestWindowTests(unittest.TestCase):
+    RISE = timeutil.parse_iso("2026-12-22T15:39")  # 7:39 AM Pacific
+    SET = timeutil.parse_iso("2026-12-23T00:43")  # 4:43 PM
+
+    def hours(self, temp=lambda h: 60, snow=0, rain=0, wind=5):
+        start = timeutil.parse_iso("2026-12-22T08:00")  # local midnight
+        return [(start + h * 3600, temp(h), snow, rain, wind, 0)
+                for h in range(24)]
+
+    def window(self, hours, aqi=42):
+        return scoring.best_window(hours, aqi, self.RISE, self.SET)
+
+    def test_a_day_that_peaks_in_the_afternoon(self):
+        start, end, scores = self.window(
+            self.hours(temp=lambda h: 44 - 3 * abs(h - 13.5)))
+        self.assertEqual((start, end), (13, 15))
+        # Daylight hours only: 8 AM to 4 PM.
+        self.assertEqual([timeutil.local(epoch)[3] for epoch, _ in scores],
+                         list(range(8, 17)))
+
+    def test_all_hours_wet(self):
+        start, end, scores = self.window(self.hours(rain=0.01))
+        self.assertEqual((start, end), (8, 10))
+        self.assertEqual({score for _, score in scores}, {60})
+        self.assertEqual({score for _, score in
+                          self.window(self.hours(snow=0.1))[2]}, {60})
+
+    def test_points_off(self):
+        def score(temp=60, wind=5, aqi=42):
+            hours = self.hours(temp=lambda h: temp, wind=wind)
+            return self.window(hours, aqi)[2][0][1]
+
+        self.assertEqual(score(), 100)
+        self.assertEqual((score(temp=45), score(temp=40), score(temp=80)),
+                         (100, 90, 90))
+        self.assertEqual((score(wind=10), score(wind=15)), (100, 85))
+        self.assertEqual((score(aqi=50), score(aqi=90), score(aqi=None)),
+                         (100, 80, 100))
+        self.assertEqual(score(temp=-8, wind=100, aqi=500), 0)
+
+    def test_two_hours_must_touch(self):
+        day = self.hours()[8:]  # from 8 AM, the first daylight hour
+        self.assertIsNone(self.window(day[:1]))
+        self.assertIsNone(self.window([day[0], day[2]]))
+        self.assertEqual(self.window([day[0], day[2], day[3]])[:2], (10, 12))
+
+
 if __name__ == "__main__":
     unittest.main()

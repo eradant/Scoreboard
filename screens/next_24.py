@@ -66,11 +66,6 @@ def _chart(s, points):
         s.rect(x, y, 1, 2, gfx.mix(gfx.BLUE, gfx.SUN, (temp - 21) / 17))
 
 
-def _hour_label(epoch):
-    hour = timeutil.local(epoch)[3]
-    return "%d%s" % (hour % 12 or 12, "A" if hour < 12 else "P")
-
-
 def draw(s, store, now):
     global _curve
     s.clear()
@@ -95,7 +90,7 @@ def draw(s, store, now):
             s.rect(_column(hour) - 2, 55 - rows, 4, rows, gfx.ICE)
     s.text("NOW", 2, 58, gfx.DIM, 0)
     for hour in (6, 12, 18):
-        s.text(_hour_label(start + hour * 3600), _column(hour), 58, gfx.DIM,
+        s.text(timeutil.hour_label(start + hour * 3600), _column(hour), 58, gfx.DIM,
                0, 0.5)
     tick(s, store, now, 0)
 

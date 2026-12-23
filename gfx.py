@@ -68,7 +68,7 @@ def curve(points, x):
     return left[1]
 
 
-def _noise(n):
+def noise(n):
     """A fixed pseudo-random number from 0 to 1 for each n."""
     s = math.sin(n * 127.1 + 11.7) * 43758.5453
     return s - math.floor(s)
@@ -78,11 +78,44 @@ def flakes(t, count, rgb, height=HEIGHT, speed=9):
     """[(x, y, color)] of falling snow at t seconds; every third one white."""
     points = []
     for i in range(count):
-        fall = speed * (0.6 + _noise(i + 50))
-        x = (_noise(i) * WIDTH + math.sin(t * 0.8 + i) * 3 + WIDTH) % WIDTH
-        y = (_noise(i + 9) * height + t * fall) % height
+        fall = speed * (0.6 + noise(i + 50))
+        x = (noise(i) * WIDTH + math.sin(t * 0.8 + i) * 3 + WIDTH) % WIDTH
+        y = (noise(i + 9) * height + t * fall) % height
         points.append((int(x), int(y), rgb if i % 3 else WHITE))
     return points
+
+
+class Words:
+    """Text that stars and other bright things must stay out from behind."""
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._boxes = []  # (left, top, right, bottom), a pixel to spare
+
+    def text(self, surface, s, x, y, rgb, size=1, align=0):
+        """Surface.text, noting where it went."""
+        width = surface.text(s, x, y, rgb, size, align)
+        left = math.floor(x - width * align + 0.5)
+        self._boxes.append((left - 1, y - 1, left + width + 1,
+                            y + (7 * size if size else 5) + 1))
+        return width
+
+    def covers(self, x, y):
+        return any(left <= x < right and top <= y < bottom
+                   for left, top, right, bottom in self._boxes)
+
+
+def stars(surface, count, words):
+    """A fixed scattering of stars, keeping clear of the words and a pixel
+    from anything else drawn."""
+    for i in range(count):
+        x, y = int(noise(i) * WIDTH), int(noise(i + 77) * HEIGHT)
+        if not (words.covers(x, y)
+                or any(surface.peek(x + dx, y + dy)
+                       for dx in (-1, 0, 1) for dy in (-1, 0, 1))):
+            surface.px(x, y, 0xB6B6DB if math.sin(i * 2) > 0.2 else 0x494992)
 
 
 def _levels(key):
