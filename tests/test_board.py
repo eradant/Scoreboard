@@ -217,8 +217,9 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertGreater(board.refreshes, 500)  # about 15 to 20 a second
         self.assertEqual(board.presses, [])
-        self.assertEqual(len(board.requests), 1)
-        self.assertEqual(board.closed, 1)
+        # home and the three river sources, each once, at start up
+        self.assertEqual(len(board.requests), 4)
+        self.assertEqual(board.closed, 4)
         self.assertEqual(board.epoch, NOW)
         self.assertEqual(board.wifi_connects, [5])
         self.assertIn((0, 0, 255), board.colors)
@@ -238,7 +239,7 @@ class BoardTests(unittest.TestCase):
         out = board.run(secrets={"CIRCUITPY_WIFI_SSID": "test-network",
                                  "CIRCUITPY_WIFI_PASSWORD": "test-password"})
         self.assertEqual(out, "")
-        self.assertEqual(len(board.requests), 1)
+        self.assertEqual(len(board.requests), 3)  # home needs coordinates
 
     def test_every_screen_module_is_registered(self):
         with open(os.path.join(ROOT, "code.py")) as f:

@@ -49,7 +49,7 @@ copy "${CODE[@]}" \
     --include='/gfx.py' --include='/font.py' --include='/rotation.py' \
     --include='/hardware.py' --include='/net.py' --include='/scoring.py' \
     --include='/app.py' \
-    --include='/tables.py' \
+    --include='/tables.py' --include='/rivers.py' \
     --include='/sources/' --include='/sources/*.py' \
     --include='/screens/' --include='/screens/*.py' \
     --include='/lib/' --include='/lib/**/' --include='/lib/**.mpy' \

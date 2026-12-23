@@ -11,6 +11,7 @@ _J2000_DAYS = 10957  # 2000-01-01, counted from 1970-01-01
 _PST = -8 * 3600
 _PDT = -7 * 3600
 _SATURDAY = 5  # Monday is 0
+WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 _MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
 
 _NEW_MOON = 1768733044  # mean new moon of 2026-01-18

@@ -7,7 +7,6 @@ NAME = "clock"
 NEEDS = ()
 USES = ("home",)
 
-_WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 _MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN",
            "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 _SNOW = 0x24496D
@@ -31,8 +30,8 @@ def draw(s, store, now):
     _, month, day, hour, minute, weekday = timeutil.local(now)
     _shown = (hour, minute)
     _time(s, _shown)
-    s.text("%s %s %d" % (_WEEKDAYS[weekday], _MONTHS[month - 1], day), 4, 52,
-           gfx.DIM)
+    date = (timeutil.WEEKDAYS[weekday], _MONTHS[month - 1], day)
+    s.text("%s %s %d" % date, 4, 52, gfx.DIM)
     if not store.expired("home", now):
         temp = store.get("home")["temp"]
         if temp is not None:

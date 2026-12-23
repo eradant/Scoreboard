@@ -13,13 +13,15 @@ import hardware
 import net
 import rotation
 import store
-from screens import aurora, clock, right_now
+from screens import (aurora, clock, down_the_rogue, right_now, river_now,
+                     river_outlook)
 from sources import (air, fires, freezing, home, mountains, passes,
                      recent_snow, river, river_forecast, river_week, shasta,
                      snotel)
 
 # To add a screen, import it and name it here. Its NEEDS decide what to fetch.
-SCREENS = (clock, right_now, aurora)
+SCREENS = (clock, right_now, river_now, river_outlook, down_the_rogue,
+           aurora)
 SOURCES = (home, mountains, recent_snow, freezing, river, river_week,
            river_forecast, snotel, shasta, air, fires, passes)
 
