@@ -191,6 +191,7 @@ _START_MINUTES = 10
 # Memory's trend: how long a run has to be to have one, and the rate that counts.
 _TREND_HOURS = 6
 _STEADY_BYTES_AN_HOUR = 1024
+_FLOOR_BYTES = 500000  # about 1.9 million free is normal for the panel
 
 
 def _parse(lines):
@@ -264,19 +265,13 @@ def _slope(points):
     return sum((x - mean_x) * (y - mean_y) for x, y in points) / spread
 
 
-def _trend(run):
-    """(bytes an hour, first hour's median, last hour's, word) of free memory,
-    or None for a run too short or too thin to say.
+def _fall(points):
+    """(bytes an hour, first hour's median, last hour's, whether falling) of
+    [(hours, free)], or None if they are too thin to say.
 
-    The first hour, while things settle, is left out. It is "falling" only if
-    the medians fell and so did each half of the run by itself: a single step
-    down, however big, leaves one half level.
+    Falling means that the medians fell and so did each half by itself: a
+    single step down, however big, leaves one half level.
     """
-    start = run[0][0]
-    if _minutes(start, run[-1][0]) < _TREND_HOURS * 60:
-        return None
-    points = [(_minutes(start, when) / 60, values["free"])
-              for when, values in run if _minutes(start, when) >= 60]
     if not points:
         return None
     begin, end = points[0][0], points[-1][0]
@@ -289,12 +284,34 @@ def _trend(run):
     first = statistics.median(y for x, y in points if x < begin + 1)
     last = statistics.median(y for x, y in points if x > end - 1)
     limit = -_STEADY_BYTES_AN_HOUR
-    if (all(slope < limit for slope in slopes)
-            and last - first < limit * (end - begin - 1)):
+    falling = (all(slope < limit for slope in slopes)
+               and last - first < limit * (end - begin - 1))
+    return slopes[0], first, last, falling
+
+
+def _trend(run):
+    """(bytes an hour, first hour's median, last hour's, word) of free memory,
+    or None for a run too short or too thin to say.
+
+    The first hour, while things settle, is left out. It is "falling" if the
+    rest is, or if its second half is on its own: a leak can start late.
+    """
+    start = run[0][0]
+    if _minutes(start, run[-1][0]) < _TREND_HOURS * 60:
+        return None
+    points = [(_minutes(start, when) / 60, values["free"])
+              for when, values in run if _minutes(start, when) >= 60]
+    whole = _fall(points)
+    if whole is None:
+        return None
+    slope, first, last, falling = whole
+    middle = (points[0][0] + points[-1][0]) / 2
+    late = _fall([p for p in points if p[0] > middle])
+    if falling or (late and late[3]):
         word = "falling"
     else:
-        word = "rising" if slopes[0] > _STEADY_BYTES_AN_HOUR else "steady"
-    return slopes[0], first, last, word
+        word = "rising" if slope > _STEADY_BYTES_AN_HOUR else "steady"
+    return slope, first, last, word
 
 
 def _counted(things):
@@ -305,6 +322,13 @@ def _counted(things):
 
 def _several(count, thing):
     return "%d %s%s" % (count, thing, "" if count == 1 else "s")
+
+
+def _past_limit(minutes):
+    """A wait that is too long, never printed as if it were just the limit."""
+    if round(minutes) > _GAP_LIMIT_MINUTES:
+        return "%d" % round(minutes)
+    return "%.1f" % (math.ceil(minutes * 10) / 10)
 
 
 def summarize(lines, now):
@@ -356,10 +380,11 @@ def summarize(lines, now):
         reasons.append("%.1f hours covered, %d needed"
                        % (math.floor(hours * 10) / 10, _RUN_HOURS))
     if quiet > _GAP_LIMIT_MINUTES:
-        reasons.append("no status line for the last %d min" % quiet)
+        reasons.append("no status line for the last %s min"
+                       % _past_limit(quiet))
     if gap > _GAP_LIMIT_MINUTES:
-        reasons.append("a gap of %d min between status lines (limit %d)"
-                       % (gap, _GAP_LIMIT_MINUTES))
+        reasons.append("a gap of %s min between status lines (limit %d)"
+                       % (_past_limit(gap), _GAP_LIMIT_MINUTES))
     if restarts:
         reasons.append(_several(len(restarts), "restart"))
     if tracebacks:
@@ -370,6 +395,9 @@ def summarize(lines, now):
         reasons.append("too few lines to tell the memory trend")
     elif trend[3] == "falling":
         reasons.append("free memory is steadily falling")
+    if min(free) < _FLOOR_BYTES:
+        reasons.append("free memory fell to %d bytes (floor %d)"
+                       % (min(free), _FLOOR_BYTES))
     if missing != "none":
         reasons.append("screens not shown: " + missing)
 

@@ -5,6 +5,7 @@ import datetime
 import io
 import os
 import plistlib
+import random
 import select
 import sys
 import tempfile
@@ -172,6 +173,39 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("first hour median", text)
         self.assertIn("free memory is steadily falling", verdict(text))
 
+    def test_a_leak_that_starts_late_is_falling(self):
+        for hour in (6, 12, 16):
+            for an_hour in (5000, 150000):
+                lines = run_of(lambda m: 1940000
+                               - max(0, m - hour * 60) * an_hour // 60)
+                text = summary(lines)
+                self.assertIn("(falling)", text, (hour, an_hour))
+                self.assertIn("free memory is steadily falling",
+                              verdict(text), (hour, an_hour))
+
+    def test_two_steps(self):
+        def two(first, second):
+            return summary(run_of(lambda m: 1800000 - 20000 * (m >= first)
+                                  - 20000 * (m >= second)))
+
+        # Spread over the run they are a staircase, and read as falling.
+        self.assertIn("(falling)", two(360, 1080))
+        # Close together they are as one step.
+        for first in (200, 840, 1200):
+            self.assertIn("(steady)", two(first, first + 60), first)
+
+    def test_level_memory_with_noise_is_steady(self):
+        noise = random.Random(1)
+        lines = run_of(lambda m: int(noise.gauss(1900000, 20000)))
+        self.assertIn("(steady)", summary(lines))
+
+    def test_memory_below_the_floor_fails(self):
+        lines = run_of(lambda m: 499999 if m == 700 else 1940000)
+        self.assertEqual(verdict(summary(lines)),
+                         "  free memory fell to 499999 bytes (floor 500000)")
+        lines = run_of(lambda m: 500000 if m == 700 else 1940000)
+        self.assertEqual(verdict(summary(lines)), "PASS")
+
     def test_the_first_hour_is_left_out_of_the_trend(self):
         lines = run_of(lambda m: 1800000 if m >= 60 else 1900000 - m * 1000)
         self.assertIn("+0.0 KB an hour", summary(lines))
@@ -222,6 +256,14 @@ class SummaryTests(unittest.TestCase):
         del lines[50]
         self.assertIn("a gap of 20 min between status lines (limit 12)",
                       verdict(summary(lines)))
+
+    def test_a_gap_just_over_the_limit_does_not_read_as_the_limit(self):
+        lines = a_day()
+        lines[-1] = stamped(1442.2, status(1440, up=1442).split(" ", 1)[1])
+        text = summary(lines, 1454.4)
+        self.assertIn("a gap of 12.2 min between status lines (limit 12)",
+                      verdict(text))
+        self.assertIn("no status line for the last 12.2 min", verdict(text))
 
     def test_every_other_fault_is_named(self):
         lines = a_day()[:-1] + [
