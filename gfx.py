@@ -216,10 +216,12 @@ class Surface:
                       math.floor(y0 + (y1 - y0) * i / n + 0.5), slot)
 
     def disc(self, x, y, r, rgb):
+        """A filled circle of radius r, which need not be whole."""
+        reach = math.floor(r + 0.5)  # as far as edge lets a pixel be
         edge = r * r + r * 0.6  # rounder than r * r at these sizes
         slot = self._slot(rgb)
-        for j in range(-r, r + 1):
-            for i in range(-r, r + 1):
+        for j in range(-reach, reach + 1):
+            for i in range(-reach, reach + 1):
                 if i * i + j * j <= edge:
                     self.poke(x + i, y + j, slot)
 

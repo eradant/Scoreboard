@@ -35,6 +35,12 @@ class ParseTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(timeutil.parse_iso(text), DEC_22_EVENING)
 
+    def test_parse_iso_offset_of_hours_alone(self):
+        for text in ("2026-12-23T06:20:00+05", "2026-12-23T06:20+0500",
+                     "2026-12-22T17:20-08"):
+            with self.subTest(text=text):
+                self.assertEqual(timeutil.parse_iso(text), DEC_22_EVENING)
+
     def test_parse_iso_keeps_seconds_as_an_integer(self):
         result = timeutil.parse_iso("2026-12-23T01:20:59Z")
         self.assertIsInstance(result, int)
@@ -98,6 +104,10 @@ class CalendarTests(unittest.TestCase):
 
     def test_days_until_next_year(self):
         self.assertEqual(timeutil.days_until(DEC_22_EVENING, 1, 3), 12)
+
+    def test_days_until_february_29_in_a_common_year_is_march_1(self):
+        self.assertEqual(timeutil.days_until(DEC_22_EVENING, 2, 29),
+                         timeutil.days_until(DEC_22_EVENING, 3, 1))
 
     def test_days_until_today_is_zero(self):
         # DEC_22_EVENING is already Dec 23 in UTC.

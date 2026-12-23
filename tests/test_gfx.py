@@ -129,6 +129,15 @@ class ShapeTests(unittest.TestCase):
             ".###..",
             "......"])
 
+    def test_disc_takes_a_float_radius(self):
+        whole, floating, between = surface(), surface(), surface()
+        whole.disc(4, 4, 2, WHITE)
+        floating.disc(4, 4, 2.0, WHITE)
+        self.assertEqual(lit(floating), lit(whole))
+        between.disc(4, 4, 2.8, WHITE)  # reaches a column further
+        self.assertIn((7, 4), lit(between))
+        self.assertNotIn((8, 4), lit(between))
+
     def test_bitmaptools_draws_the_same(self):
         class Tools:
             calls = 0

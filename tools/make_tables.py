@@ -14,7 +14,6 @@ import fakes  # also puts the project root on the import path
 import config
 import timeutil
 
-_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _MEDIANS = os.path.join(fakes.ROOT, "tests", "fixtures", "usgs_medians.rdb")
 _HORIZONS = os.path.join(fakes.ROOT, "tests", "fixtures",
                          "horizons_planets.txt")
@@ -136,7 +135,7 @@ def render():
     """The text of tables.py."""
     median = medians(_MEDIANS, config.GRANTS_PASS)
     flows = [median[month, day]
-             for month, days in enumerate(_MONTH_DAYS, 1)
+             for month, days in enumerate(timeutil.MONTH_DAYS, 1)
              for day in range(1, days + 1)]
     lines = ['"""Made by tools/make_tables.py. Do not edit by hand."""',
              "",

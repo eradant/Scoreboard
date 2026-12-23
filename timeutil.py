@@ -12,6 +12,8 @@ _PST = -8 * 3600
 _PDT = -7 * 3600
 _SATURDAY = 5  # Monday is 0
 WEEKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+# The days in each month of a leap year, for tables with a place for every date.
+MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
 MONTHS = tuple(_MONTHS[i:i + 3].upper() for i in range(0, 36, 3))
 
@@ -72,7 +74,9 @@ def parse_iso(s):
         rest = rest[1:].lstrip("0123456789")
     offset = 0
     if rest and rest != "Z":
-        offset = int(rest[1:3]) * 3600 + int(rest[-2:]) * 60
+        # "+05:30", "+0530" or the hours alone, "+05".
+        offset = (int(rest[1:3]) * 3600
+                  + int(rest[3:].lstrip(":") or 0) * 60)
         if rest[0] == "-":
             offset = -offset
     return _epoch(int(s[0:4]), int(s[5:7]), int(s[8:10]),
@@ -161,7 +165,10 @@ def day_hour(epoch):
 
 
 def days_until(epoch, month, day):
-    """Days from today to the next month/day; 0 when it is today."""
+    """Days from today to the next month/day; 0 when it is today.
+
+    February 29 counts as March 1 in a year that has none.
+    """
     today = _local_days(epoch)
     year = _civil_from_days(today)[0]
     target = _days_from_civil(year, month, day)

@@ -10,7 +10,6 @@ NAME = "river_now"
 NEEDS = ("river",)
 USES = ("river_week",)
 
-_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _SHALLOW = 0x0049B6
 _DEEP = 0x002492
 _FLECK = 0x49B6FF
@@ -29,7 +28,7 @@ _shift = None  # how far the flecks have moved
 
 def median_cfs(month, day):
     """The median flow at Grants Pass on that date."""
-    return tables.MEDIAN_CFS[sum(_MONTH_DAYS[:month - 1]) + day - 1]
+    return tables.MEDIAN_CFS[sum(timeutil.MONTH_DAYS[:month - 1]) + day - 1]
 
 
 def percent_of_normal(cfs, month, day):
