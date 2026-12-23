@@ -166,11 +166,14 @@ class App:
         return (timeutil.local(now)[:3], now // config.REDRAW_SECONDS,
                 tuple(readings))
 
-    def _put_up(self, screen, now):
-        """Draw a screen unless it is up already; False if it fails to."""
+    def _put_up(self, screen, now, resumed=False):
+        """Draw a screen unless it is up already; False if it fails to.
+
+        resumed means it carries on the turn that Aurora interrupted.
+        """
         looks = self._looks(screen, now)
         # A screen with advance() shows something new on each turn.
-        advance = getattr(screen, "advance", None)
+        advance = None if resumed else getattr(screen, "advance", None)
         if not advance and screen is self.screen and looks == self._seen:
             return True
         self.screen = screen
@@ -197,9 +200,12 @@ class App:
             screen = self.rotation.alert(self.store, now)
         failed = set()
         for _ in range(len(config.EVERY_LOOP) + len(config.TAKE_TURNS)):
-            screen = screen or self.rotation.next(self.store, now)
+            resumed = False
+            if screen is None:
+                screen = self.rotation.next(self.store, now)
+                resumed = self.rotation.resumed
             if screen.NAME not in failed and not self._aside(screen):
-                if self._put_up(screen, now):
+                if self._put_up(screen, now, resumed):
                     return
                 failed.add(screen.NAME)
             screen = None

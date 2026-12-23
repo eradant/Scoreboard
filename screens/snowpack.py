@@ -17,7 +17,7 @@ _NORMAL_X = 103  # where a bar of 100% ends
 def _percent(reading, now):
     """Percent of the median, or None if that cannot be said."""
     if (reading is None or reading["swe"] is None or not reading["median"]
-            or not snow.current(reading["date"], now)):
+            or not snow.current(reading["swe_date"], now)):
         return None
     return int(reading["swe"] * 100 / reading["median"] + 0.5)
 

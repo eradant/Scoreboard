@@ -309,9 +309,11 @@ class SnotelTests(unittest.TestCase):
         data = parse(snotel)
         self.assertEqual(sorted(data), ["ashland", "bachelor", "meadows"])
         self.assertEqual(data["meadows"], {"depth": 68, "swe": 13.0, "median": 17.0,
-                                           "date": (2026, 12, 21)})
+                                           "date": (2026, 12, 21),
+                                           "swe_date": (2026, 12, 21)})
         self.assertEqual(data["ashland"], {"depth": 12, "swe": 2.8, "median": 6.9,
-                                           "date": (2026, 12, 21)})
+                                           "date": (2026, 12, 21),
+                                           "swe_date": (2026, 12, 20)})
 
     def test_null_latest_value_falls_back_a_day(self):
         doc = fixture(snotel)
@@ -320,13 +322,27 @@ class SnotelTests(unittest.TestCase):
         water["values"][-1]["value"] = None
         self.assertEqual(parse(snotel, doc)["meadows"],
                          {"depth": 58, "swe": 11.1, "median": 16.6,
-                          "date": (2026, 12, 20)})
+                          "date": (2026, 12, 20),
+                          "swe_date": (2026, 12, 20)})
+
+    def test_water_keeps_its_own_date(self):
+        doc = fixture(snotel)
+        depth, water = doc[2]["data"]
+        water["values"][-1]["value"] = None
+        meadows = parse(snotel, doc)["meadows"]
+        self.assertEqual(meadows["date"], (2026, 12, 21))
+        self.assertEqual(meadows["swe_date"], (2026, 12, 20))
+        for row in depth["values"]:
+            row["value"] = None
+        meadows = parse(snotel, doc)["meadows"]
+        self.assertIsNone(meadows["date"])
+        self.assertEqual(meadows["swe_date"], (2026, 12, 20))
 
     def test_missing_station_is_all_none(self):
         data = parse(snotel, fixture(snotel)[1:])
         self.assertEqual(data["ashland"],
                          {"depth": None, "swe": None, "median": None,
-                          "date": None})
+                          "date": None, "swe_date": None})
         self.assertEqual(data["meadows"]["depth"], 68)
 
 

@@ -1,6 +1,7 @@
 """Snow depth and water content from the SNOTEL stations near the mountains.
 
-The stations report daily, so "date" says which day the depth is from.
+The stations report daily, so "date" says which day the depth is from, and
+"swe_date" the water content and its median. The two can differ.
 """
 
 import config
@@ -46,6 +47,8 @@ def parse(doc, settings):
         data[key] = {"depth": num(depth.get("value")),
                      "swe": num(water.get("value")),
                      "median": num(water.get("median")),
-                     "date": date_parts(depth["date"]) if depth else None}
+                     "date": date_parts(depth["date"]) if depth else None,
+                     "swe_date": (date_parts(water["date"]) if water
+                                  else None)}
     return require(any(v is not None for station in data.values()
                        for v in station.values()), data)

@@ -566,6 +566,29 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(self.turns((clock, aurora), 9), ["turn", "draw"])
 
 
+    def test_aurora_off_returns_to_the_same_turn(self):
+        turns, drawn = [], []
+        original = clock.draw
+        with mock.patch.object(clock, "advance", create=True,
+                               new=lambda store, now: turns.append(1)):
+            with mock.patch.object(
+                    clock, "draw",
+                    lambda *args: drawn.append(len(turns)) or original(*args)):
+                rig = Rig(screens=(clock, right_now, aurora))
+                rig.start()
+                while rig.screen != "clock":
+                    rig.run(1)
+                before = len(turns)
+                for key in ("down", "down"):
+                    rig.device.keys = [key]
+                    rig.run(1)
+                self.assertEqual(rig.screen, "clock")
+                self.assertEqual(len(turns), before)
+                self.assertEqual(drawn[-2:], [before, before])  # drawn again
+                rig.run(20)  # round the loop: a new turn once more
+                self.assertEqual(len(turns), before + 1)
+
+
 class AgeingTests(unittest.TestCase):
     def test_a_lone_still_screen_blanks_a_gauge_that_grows_too_old(self):
         rig = Rig(screens=(down_the_rogue, aurora), sources=(river,))

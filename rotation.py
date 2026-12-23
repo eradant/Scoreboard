@@ -14,6 +14,7 @@ class Rotation:
         self._resume = None  # to show again after Aurora
         self._standing_in = False  # Aurora is up only for want of another
         self.aurora_on = False
+        self.resumed = False  # next() went back to the interrupted screen
 
     def _in_season(self, name, month):
         c = self._config
@@ -65,12 +66,14 @@ class Rotation:
 
     def next(self, store, now):
         """The screen to show now; Aurora when now is None or nothing is ready."""
+        self.resumed = False
         if self.aurora_on:
             return self._screens["aurora"]
         if now is None:
             return self.fallback()
         name, self._resume = self._resume, None
-        if name is None or not self._ready(name, store, now):
+        self.resumed = name is not None and self._ready(name, store, now)
+        if not self.resumed:
             name = self._next_in_loop(store, now)
         if name is None:
             return self.fallback()

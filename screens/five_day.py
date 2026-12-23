@@ -14,6 +14,7 @@ STILL = True
 
 _GRAY_CLOUD = 0xB6B6DB
 _RULE = 0x242424
+_FREEZING_RAIN = (56, 57, 66, 67)
 
 _turns = snow.Turns()
 
@@ -54,6 +55,15 @@ def _icon(s, kind, x, y):
             s.rect(x + 3, y + row, 10, 1, _GRAY_CLOUD)
 
 
+def _kind(code, high, inches):
+    """The picture for a day. Rain at freezing or below would mislead, unless
+    it is freezing rain."""
+    kind = right_now.group(code)
+    if kind == "rain" and high <= 32 and code not in _FREEZING_RAIN:
+        return "snow" if inches >= 0.1 else "cloudy"
+    return kind
+
+
 def draw(s, store, now):
     s.clear()
     key = _turns.shown(store)
@@ -66,7 +76,7 @@ def draw(s, store, now):
         s.text(timeutil.WEEKDAYS[weekday], center, 9,
                gfx.DIM if i else gfx.WHITE, 0, 0.5)
         inches, high, low, code = days.get(date, (None,) * 4)
-        _icon(s, right_now.group(code), math.floor(center - 7.5), 15)
+        _icon(s, _kind(code, high, inches), math.floor(center - 7.5), 15)
         s.text("--" if high is None else "%d" % round(high), center, 35,
                gfx.WHITE, 1, 0.5)
         s.text("--" if low is None else "%d" % round(low), center, 45,

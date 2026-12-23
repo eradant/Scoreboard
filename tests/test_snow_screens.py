@@ -133,6 +133,29 @@ class FiveDayTests(unittest.TestCase):
         self.assertEqual(turn(five_day, store)[0], "MT SHASTA")
         self.assertEqual(strings(drawn(five_day, store))[0], "MT SHASTA")
 
+    def thursday(self, code, high, inches):
+        """The colors of Thursday's picture for that forecast."""
+        store = fixture_store()
+        store.get("mountains")["ashland"][4] = (
+            2026, 12, 24, inches, high, 15, code)
+        fresh(five_day)
+        five_day.advance(store, NOW)
+        return colors(drawn(five_day, store), 27, 15, 51, 33)
+
+    def test_rain_at_or_below_freezing_is_not_drawn_as_rain(self):
+        rain = {0xB6B6DB, gfx.BLUE}
+        snowing = {0xB6B6DB, gfx.ICE}
+        plain = {gfx.WHITE}
+        snap = lambda wanted: {gfx.snap(rgb) for rgb in wanted}
+        for code, high, inches, picture in (
+                (51, 26, 0, plain), (61, 32, 0.09, plain),
+                (51, 26, 0.1, snowing), (81, 32, 3, snowing),
+                (51, 33, 0, rain), (61, 33, 3, rain)):
+            self.assertEqual(self.thursday(code, high, inches),
+                             snap(picture), (code, high, inches))
+        for code in (56, 57, 66, 67):
+            self.assertEqual(self.thursday(code, 26, 0.5), snap(rain), code)
+
     def test_a_missing_day_is_dashes_in_its_own_column(self):
         store = fixture_store()
         del store.get("mountains")["ashland"][4]  # Thursday the 24th
@@ -258,8 +281,13 @@ class SnowpackTests(unittest.TestCase):
         data = store.get("snotel")
         data["ashland"]["median"] = 0
         data["bachelor"]["median"] = None
-        data["meadows"]["date"] = (2026, 12, 19)
+        data["meadows"]["swe_date"] = (2026, 12, 19)  # the depth is current
         self.assertEqual(strings(drawn(snowpack, store)).count("--"), 3)
+
+    def test_a_missing_depth_does_not_hide_the_percent(self):
+        store = fixture_store()
+        store.get("snotel")["meadows"].update(depth=None, date=None)
+        self.assertIn("76%", strings(drawn(snowpack, store)))
 
 
 def extreme_store(inches, temp, depth, feet, percent):
@@ -273,7 +301,7 @@ def extreme_store(inches, temp, depth, feet, percent):
               (timeutil.parse_iso("2026-12-26T20:00"), feet)]
         for key in KEYS}, NOW)
     station = {"depth": depth, "swe": percent, "median": 100,
-               "date": (2026, 12, 22)}
+               "date": (2026, 12, 22), "swe_date": (2026, 12, 22)}
     store.put("snotel", {key: dict(station) for key in KEYS
                          if key != "shasta"}, NOW)
     store.put("shasta", {"depth": depth, "date": (2026, 12, 22)}, NOW)
@@ -305,6 +333,44 @@ class ExtremeTests(unittest.TestCase):
                             self.assertLessEqual(a[4], 64, a)
                             for b in boxes[i + 1:]:
                                 self.assertFalse(overlaps(a, b), (a, b))
+
+
+    def test_comparison_bars_stay_clear_of_their_figures(self):
+        for case in ((99, 30, 0, 0, 0), (9999, 30, 0, 0, 0)):
+            store = extreme_store(*case)
+            store.put("recent_snow", {"ashland": case[0], "shasta": 1,
+                                      "bachelor": case[0] / 2,
+                                      "meadows": 0}, NOW)
+            s = drawn(mountains, store)
+            figures = {box[2]: box for box in s.boxes.values()
+                       if box[0].endswith('"')}
+            totals = {box[2] - 1: box for box in s.boxes.values()
+                      if box[0].startswith("+")}
+            self.assertEqual((len(figures), len(totals)), (4, 4))
+            for top, figure in figures.items():
+                bar = [x for x in range(56, 128)
+                       if s.palette[s.bitmap[x, top + 3]]
+                       in (gfx.snap(gfx.ICE), gfx.snap(gfx.BLUE))
+                       and x < figure[3]]  # the five-day figure is blue too
+                if bar:
+                    self.assertLess(max(bar) + 1, figure[1], (case, figure))
+                # A blank column at least before the five-day figure.
+                self.assertLess(figure[3], totals[top][1], (case, figure))
+
+    def test_freezing_lines_stay_clear_of_the_header_and_names(self):
+        for feet in (0, 2500, 5000, 9999, 20000):
+            s = drawn(freezing_level, extreme_store(0, 30, 0, feet, 0))
+            pink = gfx.snap(0xFF4992)
+
+            def dashed(x, y):
+                return all((s.palette[s.bitmap[x + k, y]] == pink) == (k % 2 == 0)
+                           for k in range(27))
+
+            for i in range(4):
+                rows = [y for y in range(64) if dashed(3 + i * 32, y)]
+                self.assertEqual(len(rows), 1, (feet, i))
+                # The header ends on row 5 and the names start on row 59.
+                self.assertTrue(7 <= rows[0] <= 57, (feet, rows))
 
 
 class SettingsTests(unittest.TestCase):
