@@ -55,6 +55,8 @@ def _epoch(year, month, day, hour=0, minute=0, second=0):
 
 def parse_iso(s):
     """UTC epoch from "2026-12-23T01:20[:00[.000]][Z|+00:00]"."""
+    if not isinstance(s, str):
+        raise ValueError("time is not a string")
     second = 0
     rest = s[16:]
     if rest.startswith(":"):
@@ -75,7 +77,10 @@ def parse_http_date(s):
     """UTC epoch from an HTTP Date header, "Wed, 23 Dec 2026 01:20:07 GMT"."""
     _, day, month_name, year, clock, _ = s.split()
     hour, minute, second = clock.split(":")
-    return _epoch(int(year), _MONTHS.find(month_name) // 3 + 1, int(day),
+    month = _MONTHS.find(month_name)
+    if len(month_name) != 3 or month < 0 or month % 3:
+        raise ValueError("unknown month " + month_name)
+    return _epoch(int(year), month // 3 + 1, int(day),
                   int(hour), int(minute), int(second))
 
 

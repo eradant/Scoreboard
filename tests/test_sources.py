@@ -107,6 +107,9 @@ class FireUrlTests(unittest.TestCase):
             " AND (IncidentSize IS NULL OR IncidentSize>=1)"])
         self.assertNotIn(" ", fires.url(SETTINGS, NOW))
 
+    def test_asks_for_ten_fires(self):
+        self.assertIn("&resultRecordCount=10&", fires.url(SETTINGS, NOW))
+
 
 class HomeTests(unittest.TestCase):
     def test_current_and_today(self):
@@ -137,17 +140,24 @@ class HomeTests(unittest.TestCase):
 
 
 class MountainTests(unittest.TestCase):
+    def test_url_starts_two_days_ago(self):
+        url = mountains.url(SETTINGS, NOW)
+        self.assertIn("&past_days=2&", url)
+        self.assertIn("&forecast_days=8&", url)
+
     def test_days_for_each_mountain(self):
         data = parse(mountains)
         self.assertEqual(sorted(data), sorted(config.MOUNTAIN_KEYS))
-        self.assertEqual(data["ashland"][0], (2026, 12, 21, 2.37, 18.0, 15.0, 75))
-        self.assertEqual(data["shasta"][3][:4], (2026, 12, 24, 5.312))
+        for days in data.values():
+            self.assertEqual([row[2] for row in days], list(range(20, 30)))
+        self.assertEqual(data["ashland"][0], (2026, 12, 20, 11.327, 33.7, 16.8, 75))
+        self.assertEqual(data["shasta"][4][:4], (2026, 12, 24, 7.138))
 
     def test_null_day_is_skipped(self):
         doc = fixture(mountains)
         doc[0]["daily"]["temperature_2m_max"][1] = None
         data = parse(mountains, doc)
-        self.assertEqual([row[2] for row in data["ashland"][:2]], [21, 23])
+        self.assertEqual([row[2] for row in data["ashland"][:2]], [20, 22])
         self.assertEqual(len(data["ashland"]), len(data["shasta"]) - 1)
 
     def test_short_list_raises_rather_than_shifting_mountains(self):
@@ -210,13 +220,14 @@ class RiverTests(unittest.TestCase):
         self.assertEqual(grants_pass["cfs"], 1370)
         self.assertEqual(grants_pass["ft"], 1.29)
         self.assertAlmostEqual(grants_pass["temp_f"], 44.6)  # 7.0 C
+        self.assertEqual(grants_pass["at"], NOW)
 
     def test_null_and_sentinel_values_are_none(self):
         doc = fixture(river)
         reading(doc, "14361500", "00060")["value"] = None
         reading(doc, "14361500", "00010")["value"] = "-999999"
         self.assertEqual(parse(river, doc)["14361500"],
-                         {"cfs": None, "ft": 1.29, "temp_f": None})
+                         {"cfs": None, "ft": 1.29, "temp_f": None, "at": NOW})
 
     def test_missing_gauge_is_all_none(self):
         doc = fixture(river)
@@ -224,8 +235,18 @@ class RiverTests(unittest.TestCase):
             f for f in doc["features"]
             if f["properties"]["monitoring_location_id"] != "USGS-14339000"]
         data = parse(river, doc)
-        self.assertEqual(data["14339000"], {"cfs": None, "ft": None, "temp_f": None})
+        self.assertEqual(data["14339000"],
+                         {"cfs": None, "ft": None, "temp_f": None, "at": None})
         self.assertEqual(data["14361500"]["cfs"], 1370)
+
+    def test_at_is_the_newest_reading_of_that_gauge(self):
+        doc = fixture(river)
+        reading(doc, "14361500", "00060")["time"] = "2026-12-23T00:00:00+00:00"
+        reading(doc, "14361500", "00065")["time"] = "2026-12-23T01:00:00+00:00"
+        reading(doc, "14361500", "00010")["time"] = "2026-12-23T00:30:00+00:00"
+        data = parse(river, doc)
+        self.assertEqual(data["14361500"]["at"], NOW - 1800)
+        self.assertIsInstance(data["14361500"]["at"], int)
 
     def test_reading_over_12_hours_behind_the_others_is_dropped(self):
         doc = fixture(river)
@@ -269,8 +290,10 @@ class SnotelTests(unittest.TestCase):
     def test_latest_values(self):
         data = parse(snotel)
         self.assertEqual(sorted(data), ["ashland", "bachelor", "meadows"])
-        self.assertEqual(data["meadows"], {"depth": 68, "swe": 13.0, "median": 17.0})
-        self.assertEqual(data["ashland"], {"depth": 12, "swe": 2.8, "median": 6.9})
+        self.assertEqual(data["meadows"], {"depth": 68, "swe": 13.0, "median": 17.0,
+                                           "date": (2026, 12, 21)})
+        self.assertEqual(data["ashland"], {"depth": 12, "swe": 2.8, "median": 6.9,
+                                           "date": (2026, 12, 21)})
 
     def test_null_latest_value_falls_back_a_day(self):
         doc = fixture(snotel)
@@ -278,24 +301,26 @@ class SnotelTests(unittest.TestCase):
         depth["values"][-1]["value"] = None
         water["values"][-1]["value"] = None
         self.assertEqual(parse(snotel, doc)["meadows"],
-                         {"depth": 58, "swe": 11.1, "median": 16.6})
+                         {"depth": 58, "swe": 11.1, "median": 16.6,
+                          "date": (2026, 12, 20)})
 
     def test_missing_station_is_all_none(self):
         data = parse(snotel, fixture(snotel)[1:])
         self.assertEqual(data["ashland"],
-                         {"depth": None, "swe": None, "median": None})
+                         {"depth": None, "swe": None, "median": None,
+                          "date": None})
         self.assertEqual(data["meadows"]["depth"], 68)
 
 
 class ShastaTests(unittest.TestCase):
     def test_latest_depth_not_water_content(self):
-        self.assertEqual(parse(shasta), {"depth": 27})
+        self.assertEqual(parse(shasta), {"depth": 27, "date": (2026, 12, 22)})
 
     def test_missing_markers_are_skipped(self):
         doc = [row for row in fixture(shasta) if row["SENSOR_NUM"] == 18]
         doc[-1]["value"] = -9999
         doc[-2]["value"] = None
-        self.assertEqual(parse(shasta, doc), {"depth": 21})
+        self.assertEqual(parse(shasta, doc), {"depth": 21, "date": (2026, 12, 20)})
         for row in doc:
             row["value"] = -9999
         with self.assertRaises(ValueError):
@@ -361,7 +386,53 @@ class PassTests(unittest.TestCase):
         self.assertEqual(len(parse(passes, doc)), len(doc["passes"]) - 2)
 
 
+class BadValueTests(unittest.TestCase):
+    def test_nan_and_infinity_are_missing(self):
+        for bad in (float("nan"), float("inf"), float("-inf"), "nan", "inf",
+                    "NaN", "-Infinity"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    parse(air, {"current": {"us_aqi": bad}})
+                doc = fixture(river)
+                reading(doc, "14361500", "00060")["value"] = bad
+                self.assertIsNone(parse(river, doc)["14361500"]["cfs"])
+
+    def test_non_string_dates_and_times_never_crash(self):
+        def set_in(*path):
+            def change(doc, value):
+                for step in path[:-1]:
+                    doc = doc[step]
+                doc[path[-1]] = value
+            return change
+
+        places = (
+            (home, set_in("hourly", "time", 0)),
+            (mountains, set_in(0, "daily", "time", 0)),
+            (recent_snow, set_in(0, "hourly", "time", 0)),
+            (freezing, set_in(0, "hourly", "time", 0)),
+            (river, set_in("features", 0, "properties", "time")),
+            (river_week, set_in("features", 0, "properties", "time")),
+            (river_forecast, set_in("data", 0, "validTime")),
+            (snotel, set_in(0, "data", 0, "values", 0, "date")),
+            (shasta, set_in(0, "date")),
+            (passes, set_in("passes", 0, "start")),
+            (passes, set_in("passes", 0, "end")),
+        )
+        for source, change in places:
+            for bad in (20261222, 1.5, True, ["2026-12-22"], {"a": 1}, "  ", None):
+                with self.subTest(source=source.NAME, bad=bad):
+                    doc = fixture(source)
+                    change(doc, bad)
+                    try:
+                        parse(source, doc)
+                    except ValueError:
+                        pass
+
+
 class ConfigTests(unittest.TestCase):
+    def test_fetches_only_on_still_screens(self):
+        self.assertIs(config.FETCH_ONLY_ON_STILL, True)
+
     def test_snow_season_screens(self):
         self.assertNotIn("five_day", config.SNOW_SCREENS)
         self.assertEqual(config.SNOW_SCREENS, (

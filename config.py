@@ -64,5 +64,6 @@ RIVER_RISE_FACTOR = 2  # forecast at least this many times the current flow
 RIVER_RISE_SECONDS = 48 * 3600
 RIVER_ACTION_FT = 18  # or forecast to reach this stage at Grants Pass
 
-# Set True if downloads prove slow on the board.
-FETCH_ONLY_ON_STILL = False
+# Downloads pause the panel (median 2.25 s on the board), so fetch behind
+# still screens only.
+FETCH_ONLY_ON_STILL = True

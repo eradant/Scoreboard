@@ -24,6 +24,8 @@ def num(value):
             return None
     if not isinstance(value, (int, float)) or value <= _MISSING:
         return None
+    if value != value or value == float("inf"):  # NaN is not equal to itself
+        return None
     return value
 
 
@@ -98,7 +100,12 @@ def last_four_days(now):
 
 def date_parts(text):
     """(year, month, day) from "2026-12-19", with or without a time."""
-    return tuple(int(part) for part in text.split()[0].split("-"))
+    if not isinstance(text, str):
+        raise ValueError("date is not a string")
+    parts = text.replace("T", " ").split(" ")[0].split("-")
+    if len(parts) != 3:
+        raise ValueError("bad date " + text)
+    return tuple(int(part) for part in parts)
 
 
 def newest(entries):

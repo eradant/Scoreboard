@@ -46,6 +46,21 @@ class ParseTests(unittest.TestCase):
         )
 
 
+class BadInputTests(unittest.TestCase):
+    def test_parse_iso_rejects_non_strings(self):
+        for bad in (None, 20261223, 1.5, ["2026-12-23T01:20"], {}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    timeutil.parse_iso(bad)
+
+    def test_parse_http_date_rejects_unknown_month(self):
+        for month in ("Foo", "anF", "De", "JanFeb"):
+            with self.subTest(month=month):
+                with self.assertRaises(ValueError):
+                    timeutil.parse_http_date(
+                        "Wed, 23 %s 2026 01:20:07 GMT" % month)
+
+
 class LocalTests(unittest.TestCase):
     def test_winter_evening(self):
         self.assertEqual(timeutil.local(DEC_22_EVENING), (2026, 12, 22, 17, 20, 1))

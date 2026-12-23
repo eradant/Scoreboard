@@ -1,4 +1,8 @@
-"""Current flow, height and temperature at each Rogue River gauge."""
+"""Current flow, height and temperature at each Rogue River gauge.
+
+Each gauge's "at" is the epoch of its newest reading, so that screens can tell
+how old the values are.
+"""
 
 import config
 import timeutil
@@ -33,7 +37,8 @@ def parse(doc, settings):
     require(readings)
     newest_time = max(reading[0] for reading in readings)
 
-    data = {gauge: dict.fromkeys(_FIELDS.values()) for gauge in config.GAUGES}
+    data = {gauge: dict.fromkeys(tuple(_FIELDS.values()) + ("at",))
+            for gauge in config.GAUGES}
     for time, gauge, key, value in sorted(readings):
         if newest_time - time <= _MAX_LAG:
             if key == "cfs":
@@ -41,4 +46,5 @@ def parse(doc, settings):
             elif key == "temp_f":
                 value = value * 9 / 5 + 32  # USGS sends Celsius
             data[gauge][key] = value
+            data[gauge]["at"] = time  # oldest first, so the newest stays
     return data

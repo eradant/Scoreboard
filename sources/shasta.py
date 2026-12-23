@@ -1,6 +1,7 @@
 """Snow depth on Mt Shasta, from the Sand Flat station."""
 
-from sources import last_four_days, newest, num, require
+from sources import (date_parts, last_four_days, newest, num,
+                     require)
 
 NAME = "shasta"
 REFRESH_S = 6 * 60 * 60
@@ -20,4 +21,5 @@ def parse(doc, settings):
     latest = newest(row for row in doc if isinstance(row, dict)
                     and row.get("SENSOR_NUM") == _DEPTH_SENSOR)
     require(latest)
-    return {"depth": num(latest["value"])}
+    return {"depth": num(latest["value"]),
+            "date": date_parts(latest["date"])}

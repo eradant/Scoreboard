@@ -29,7 +29,7 @@ def url(settings, now):
             + "&units=esriSRUnit_StatuteMile"
               "&outFields=IncidentName,IncidentSize,PercentContained"
               "&returnGeometry=true&orderByFields=IncidentSize+DESC"
-              "&resultRecordCount=5&f=json")
+              "&resultRecordCount=10&f=json")
 
 
 def _miles_and_bearing(lat, lon, to_lat, to_lon):

@@ -1,7 +1,11 @@
-"""Snow depth and water content from the SNOTEL stations near the mountains."""
+"""Snow depth and water content from the SNOTEL stations near the mountains.
+
+The stations report daily, so "date" says which day the depth is from.
+"""
 
 import config
-from sources import field, last_four_days, newest, num, require
+from sources import (date_parts, field, last_four_days, newest, num,
+                     require)
 
 NAME = "snotel"
 REFRESH_S = 6 * 60 * 60
@@ -41,6 +45,7 @@ def parse(doc, settings):
         water = _latest(doc, station, "WTEQ")
         data[key] = {"depth": num(depth.get("value")),
                      "swe": num(water.get("value")),
-                     "median": num(water.get("median"))}
+                     "median": num(water.get("median")),
+                     "date": date_parts(depth["date"]) if depth else None}
     return require(any(v is not None for station in data.values()
                        for v in station.values()), data)
