@@ -1,5 +1,6 @@
 """The layout the three alert screens share: striped bars that run along the
-top and bottom, a title, a line under it and one big value, all on black."""
+top and bottom, a title, a line under it, one big value and sometimes a line
+saying when, all on black."""
 
 import gfx
 
@@ -22,20 +23,24 @@ def _end(y):
     return _DOT if y >= 62 else gfx.WIDTH
 
 
-def draw(s, color, title, subject, value, unit=""):
+def draw(s, color, title, subject, value, unit="", when=""):
     global _color, _offset
     _color, _offset = color, 0
     s.clear()
     for y in _ROWS:
         for left in range(-_lean(y) % _PERIOD - _PERIOD, _end(y), _PERIOD):
             s.rect(left, y, min(_LIT, _end(y) - left), 1, color)
-    s.text(title, 64, 8, gfx.WHITE, 2, 0.5)
-    s.text(subject, 64, 28, gfx.ICE, 1, 0.5)
+    # With a line saying when, the others close up to make room for it.
+    title_y, subject_y, value_y = (7, 25, 36) if when else (8, 28, 42)
+    s.text(title, 64, title_y, gfx.WHITE, 2, 0.5)
+    s.text(subject, 64, subject_y, gfx.ICE, 1, 0.5)
     after = 3 + s.width(unit) if unit else 0
     left = 64 - (s.width(value, 2) + after) // 2
-    width = s.text(value, left, 42, color, 2)
+    width = s.text(value, left, value_y, color, 2)
     if unit:
-        s.text(unit, left + width + 3, 49, gfx.WHITE)
+        s.text(unit, left + width + 3, value_y + 7, gfx.WHITE)
+    if when:
+        s.text(when, 64, 52, gfx.SUN, 1, 0.5)
 
 
 def tick(s, store, now, t):

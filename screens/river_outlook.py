@@ -31,7 +31,7 @@ def headline(forecast, current, now):
     forecast has nothing for those hours.
     """
     ahead = [(cfs, epoch) for epoch, _, cfs in forecast
-             if now <= epoch <= now + _AHEAD]
+             if cfs is not None and now <= epoch <= now + _AHEAD]
     if current is None or not ahead:
         return None, current, None
     # In whole numbers, so that exactly 1.2 and 0.8 times count.
@@ -47,7 +47,7 @@ def headline(forecast, current, now):
 def _first_ahead(forecast, now):
     """The flow of the first point from now on, if it is within 12 hours."""
     for epoch, _, cfs in forecast:  # oldest first
-        if epoch >= now:
+        if cfs is not None and epoch >= now:
             return cfs if epoch - now <= config.EXPIRE_SECONDS else None
     return None
 
@@ -94,7 +94,7 @@ def _chart(s, store, now, forecast, measured, current):
     if measured is not None:
         past.append((_NOW_X, measured))
     future = [(_x(epoch, now), cfs) for epoch, _, cfs in forecast
-              if epoch > now]
+              if cfs is not None and epoch > now]
     if current is not None:
         future.insert(0, (_NOW_X, current))
     # The scale takes in only what is on the panel.
@@ -133,11 +133,7 @@ def draw(s, store, now):
     if current is None:
         current = _first_ahead(forecast, now)
     word, cfs, at = headline(forecast, current, now)
-    when = ""
-    if at is not None:
-        hour, _, weekday = timeutil.local(at)[3:]
-        when = "%s %d %s" % (timeutil.WEEKDAYS[weekday], hour % 12 or 12,
-                             "AM" if hour < 12 else "PM")
+    when = "" if at is None else timeutil.day_hour(at)
     rgb = gfx.HOT if word == "RISING" else gfx.ICE
     s.text("ROGUE " + word if word else "THE ROGUE", 3, 2, gfx.WHITE)
     if word in ("RISING", "FALLING"):

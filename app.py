@@ -197,7 +197,8 @@ class App:
         """Put up the next screen that works, or Aurora if none does."""
         screen = None
         if now is not None:
-            screen = self.rotation.alert(self.store, now)
+            screen = self.rotation.alert(self.store, now, self._aside,
+                                         self._strike)
         failed = set()
         for _ in range(len(config.EVERY_LOOP) + len(config.TAKE_TURNS)):
             resumed = False

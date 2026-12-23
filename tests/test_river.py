@@ -245,6 +245,15 @@ class OutlookTests(unittest.TestCase):
         self.assertFalse([at for at, color in lit(s).items()
                           if color == gfx.snap(gfx.HOT)])
 
+    def test_points_without_a_flow_are_passed_over(self):
+        s = self.outlook((2, None), (30, 2000), (40, None))
+        self.assertEqual(strings(s)[:4],
+                         ["ROGUE RISING", "2,000", "CFS", "WED 11 PM"])
+        s = self.outlook((2, None), (5, 900), river=False)
+        self.assertEqual(strings(s)[:2], ["ROGUE STEADY", "900"])
+        s = self.outlook((2, None), (30, None), river=False)
+        self.assertEqual(strings(s)[:2], ["THE ROGUE", "--"])
+
     def test_a_single_point_forecast(self):
         self.assertEqual(strings(self.outlook((30, 2000)))[:4],
                          ["ROGUE RISING", "2,000", "CFS", "WED 11 PM"])

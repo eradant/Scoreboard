@@ -14,14 +14,15 @@ def url(settings, now):
 
 
 def parse(doc, settings):
+    """[(epoch, ft, cfs)], either of ft and cfs None if it is missing."""
     points = []
     for point in field(doc, "data", list):
         if not isinstance(point, dict):
             continue
         ft = num(point.get("primary"))
         kcfs = num(point.get("secondary"))
-        if ft is not None and kcfs is not None and point.get("validTime"):
-            points.append((timeutil.parse_iso(point["validTime"]), ft,
-                           int(round(kcfs * 1000))))
-    points.sort()
+        if (ft, kcfs) != (None, None) and point.get("validTime"):
+            cfs = None if kcfs is None else int(round(kcfs * 1000))
+            points.append((timeutil.parse_iso(point["validTime"]), ft, cfs))
+    points.sort(key=lambda point: point[0])  # None cannot be compared
     return require(points, points)

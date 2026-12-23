@@ -300,13 +300,26 @@ class RiverForecastTests(unittest.TestCase):
         peak = max(rows, key=lambda row: row[2])
         self.assertEqual(peak, (timeutil.parse_iso("2026-12-25T18:00Z"), 2.95, 3150))
 
-    def test_null_and_sentinel_points_are_skipped(self):
+    def test_a_point_missing_one_value_keeps_the_other(self):
         doc = fixture(river_forecast)
+        full = parse(river_forecast)
         doc["data"][0]["primary"] = None
         doc["data"][1]["secondary"] = -999
         rows = parse(river_forecast, doc)
-        self.assertEqual(len(rows), 37)
-        self.assertEqual(rows[0][0], timeutil.parse_iso("2026-12-23T12:00Z"))
+        self.assertEqual(rows[0], (full[0][0], None, full[0][2]))
+        self.assertEqual(rows[1], (full[1][0], full[1][1], None))
+        self.assertEqual(rows[2:], full[2:])
+
+    def test_a_point_missing_both_values_is_skipped(self):
+        doc = fixture(river_forecast)
+        doc["data"][0].update(primary=-999, secondary=None)
+        self.assertEqual(parse(river_forecast, doc),
+                         parse(river_forecast)[1:])
+
+    def test_two_points_at_one_time_still_sort(self):
+        doc = fixture(river_forecast)
+        doc["data"].append(dict(doc["data"][0], primary=None))
+        self.assertEqual(len(parse(river_forecast, doc)), 40)
 
 
 class SnotelTests(unittest.TestCase):

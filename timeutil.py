@@ -153,6 +153,13 @@ def hour_label(epoch):
     return "%d%s" % (hour % 12 or 12, "A" if hour < 12 else "P")
 
 
+def day_hour(epoch):
+    """"SAT 4 AM", the local day and hour."""
+    hour, _, weekday = local(epoch)[3:]
+    return "%s %d %s" % (WEEKDAYS[weekday], hour % 12 or 12,
+                         "AM" if hour < 12 else "PM")
+
+
 def days_until(epoch, month, day):
     """Days from today to the next month/day; 0 when it is today."""
     today = _local_days(epoch)

@@ -1,8 +1,11 @@
 """The three alerts: when they fire, when they take the panel and how they look."""
 
+import contextlib
+import io
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(ROOT)
@@ -92,6 +95,11 @@ def names(shown):
 
 
 class ThresholdTests(unittest.TestCase):
+    def test_powder_never_draws_a_mountain_left_below_the_threshold(self):
+        powder_alert.choose("ashland")
+        s = store(snow={"ashland": 3.0, "meadows": 12.0})
+        self.assertIn("HOOD MEADOWS", strings(drawn(powder_alert, s, DEC)))
+
     def test_powder_from_ten_inches(self):
         self.assertFalse(powder_alert.subjects(
             store(snow={"meadows": 9.9}), DEC))
@@ -128,6 +136,12 @@ class ThresholdTests(unittest.TestCase):
         self.assertTrue(self.river(forecast=[(100, 18.0, 1600)]))
         self.assertFalse(self.river(forecast=[(-1, 18.0, 1600)]))
 
+    def test_river_forecast_points_with_only_a_stage_or_only_a_flow(self):
+        self.assertTrue(self.river(forecast=[(24, 18.0, None)]))
+        self.assertTrue(self.river(forecast=[(24, None, 3000)]))
+        self.assertFalse(self.river(
+            forecast=[(24, None, 2000), (30, 5.0, None)]))
+
     def test_river_without_a_current_reading_has_only_the_stage_rule(self):
         self.assertFalse(self.river(cfs=None, ft=None,
                                     forecast=[(24, 9, 90000)]))
@@ -162,6 +176,26 @@ class TurnTests(unittest.TestCase):
             turn(r, s, DEC + later)
             self.assertIsNone(r.alert(s, DEC + later))
         self.assertIs(r.alert(s, DEC + 300), smoke_alert)
+
+    def test_up_after_a_stand_in_aurora_silences_and_goes_on(self):
+        r, s = rotation(ALERTS + (aurora,)), loud()
+        r.next(s, DEC)  # nothing else to show
+        self.assertIs(r.alert(s, DEC), smoke_alert)
+        r.press_up(DEC)
+        self.assertIsNone(r.alert(s, DEC))
+        self.assertEqual(r.next(s, DEC).NAME, "aurora")
+        self.assertFalse(r.aurora_on)
+        self.assertIs(r.alert(s, DEC), river_alert)
+        r.next(s, DEC + 400)
+        self.assertIsNot(r.alert(s, DEC + 400), smoke_alert)
+
+    def test_an_alert_that_cannot_tell_is_no_alert(self):
+        r, s = rotation(), loud()
+        with mock.patch.object(smoke_alert, "subjects",
+                               side_effect=KeyError("secret")):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertIs(r.alert(s, DEC), river_alert)
+        self.assertEqual(out.getvalue(), "error: KeyError on smoke_alert\n")
 
     def test_powder_only_in_the_snow_months(self):
         s = store(AUG, snow={"meadows": 40.0})
@@ -283,6 +317,27 @@ class AppTests(unittest.TestCase):
         rig.run(2)
         self.assertIn(rig.screen, ("clock", "right_now"))
 
+    def test_a_failed_draw_is_a_strike_and_a_normal_screen_shows(self):
+        rig = self.rig()
+        rig.store.put("air", {"aqi": 180}, DEC)
+        with mock.patch.object(smoke_alert, "draw",
+                               side_effect=KeyError("secret")):
+            out = rig.start()
+        self.assertEqual(out, "error: KeyError on smoke_alert\n")
+        self.assertIn(rig.screen, ("clock", "right_now"))
+        self.assertEqual(rig.app._strikes["smoke_alert"][0], 1)
+
+    def test_failing_subjects_are_struck_and_then_left_alone(self):
+        rig = self.rig()
+        with mock.patch.object(smoke_alert, "subjects",
+                               side_effect=KeyError("secret")) as subjects:
+            out = rig.start() + rig.run(600)
+        self.assertEqual(subjects.call_count, config.SCREEN_STRIKES)
+        self.assertEqual(out, "error: KeyError on smoke_alert\n"
+                         * config.SCREEN_STRIKES)
+        self.assertIn(rig.screen, ("clock", "right_now"))
+        self.assertEqual(rig.device.restarts, [])
+
     def test_up_dismisses_it(self):
         rig = self.rig()
         rig.store.put("air", {"aqi": 180}, DEC)
@@ -311,6 +366,7 @@ class LookTests(unittest.TestCase):
         yield river_alert, loud()
         yield river_alert, store(ft=30.0)
         yield river_alert, store(cfs=40000, forecast=[(24, 9.0, 100000)])
+        yield river_alert, store(forecast=[(12, 18.5, None), (88, 30.0, None)])
 
     def test_what_they_say(self):
         said = [strings(drawn(screen, s)) for screen, s in self.pictures()]
@@ -322,7 +378,15 @@ class LookTests(unittest.TestCase):
             ["POWDER DAY", "MT BACHELOR", '99"'],
             ["HIGH WATER", "ROGUE AT GRANTS PASS", "19.2", "FT"],
             ["HIGH WATER", "ROGUE AT GRANTS PASS", "30.0", "FT"],
-            ["RIVER RISE", "ROGUE AT GRANTS PASS", "100,000", "CFS"]])
+            ["RISE SOON", "ROGUE AT GRANTS PASS", "100,000", "CFS",
+             "CREST WED 12 PM"],
+            ["HIGH SOON", "ROGUE AT GRANTS PASS", "30.0", "FT",
+             "CREST SAT 4 AM"]])
+
+    def test_high_water_now_is_the_current_stage_whatever_is_coming(self):
+        s = store(ft=18.4, forecast=[(24, 25.0, 90000)])
+        self.assertEqual(strings(drawn(river_alert, s)),
+                         ["HIGH WATER", "ROGUE AT GRANTS PASS", "18.4", "FT"])
 
     def test_text_is_on_black_inside_the_bars_and_apart(self):
         for screen, s in self.pictures():

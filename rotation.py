@@ -3,6 +3,11 @@
 import timeutil
 
 
+def _report(screen, error):
+    # The type only: a message could repeat a private setting.
+    print("error:", type(error).__name__, "on", screen.NAME)
+
+
 class Rotation:
     def __init__(self, config, screens):
         """screens holds the screen modules that exist, Aurora among them."""
@@ -128,11 +133,12 @@ class Rotation:
             self._current = None  # so that Aurora off moves on
         self._resume = None if self.aurora_on else self._current
 
-    def alert(self, store, now):
+    def alert(self, store, now, aside=lambda screen: False, strike=_report):
         """The alert to show instead of the next screen, or None.
 
         At least one screen comes between two alerts, and none takes the place
-        of the screen that Aurora is about to give back.
+        of the screen that Aurora is about to give back. An alert for which
+        aside() is true is left out; strike() is told of one that raises.
         """
         if self.aurora_on or self._after_alert or self._resume is not None:
             return None
@@ -142,10 +148,16 @@ class Rotation:
             screen = self._screens.get(name)
             last = self._alerted.get(name)
             if (screen is None or not self._in_season(name, month)
+                    or aside(screen)
                     or (last is not None
                         and now - last < self._config.ALERT_EVERY_SECONDS)):
                 continue
-            subjects = [subject for subject in screen.subjects(store, now)
+            try:
+                found = screen.subjects(store, now)
+            except Exception as error:
+                strike(screen, error)
+                continue
+            subjects = [subject for subject in found
                         if self._silenced.get((name, subject)) != today]
             if subjects:
                 choose = getattr(screen, "choose", None)

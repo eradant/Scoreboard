@@ -40,7 +40,12 @@ def choose(key):
 
 
 def draw(s, store, now):
+    over = subjects(store, now)
     ranked = _ranked(store, now)
-    key = _chosen or (ranked[0][0] if ranked else config.MOUNTAIN_KEYS[0])
+    # The data may have changed since the choice was made.
+    if _chosen in over:
+        key = _chosen
+    else:
+        key = ranked[0][0] if ranked else config.MOUNTAIN_KEYS[0]
     banner.draw(s, _PINK, "POWDER DAY", config.MOUNTAINS[key]["name"],
                 snow.inches(snow.recent_snow(store, key, now)))
