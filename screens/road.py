@@ -10,7 +10,7 @@ NAME = "road"
 NEEDS = ("roads",)
 
 RED = 0xFF2424
-GROUND = 0x9292DB  # snow beside the road
+GROUND = 0x242449  # snow beside the road, dim so that it does not glare
 _ASPHALT = 0x494949
 
 _ROADS = (("shasta", "SISKIYOU SUMMIT"), ("ashland", "MT ASHLAND ROAD"))
@@ -18,21 +18,21 @@ _ROADS = (("shasta", "SISKIYOU SUMMIT"), ("ashland", "MT ASHLAND ROAD"))
 _SURFACES = {
     1: ("BARE PAVEMENT", gfx.GREEN), 2: ("SPOTS OF ICE", gfx.SUN),
     3: ("BLACK ICE", RED), 4: ("STANDING WATER", gfx.SUN),
-    5: ("BROKEN SNOW", gfx.SUN), 6: ("PACKED SNOW", gfx.SUN),
+    5: ("SNOW BREAKING UP", gfx.SUN), 6: ("PACKED SNOW", gfx.SUN),
 }
-# Oregon's chain restriction codes: a color and up to two rows of words, none
+# Oregon's chain restriction codes: a color, a headline and the details, none
 # of which may ask less of a driver than the official rule does.
-_TOWING = (RED, "CHAINS: TOWING/10K+")  # towing, or over 10,000 pounds
+_TOWING = (RED, "CHAINS IF TOWING", "REQUIRED. ALSO OVER 10,000 LB")
 _RULES = {
     "0": (gfx.GREEN, "NO CHAIN RULE"),
-    "A": (gfx.HOT, "CARRY CHAINS"),
+    "A": (gfx.HOT, "CARRY CHAINS", "OR TRACTION TIRES"),
     "B": _TOWING,
     "B1": _TOWING,
-    "C": (RED, "CHAINS/TRACTION TIRES", "TOWING/10K+: CHAINS"),
-    "D": (RED, "CHAINS REQUIRED"),
+    "C": (RED, "CHAINS REQUIRED", "TRACTION TIRES OK UNDER 10,000",
+          "LB IF NOT TOWING"),
+    "D": (RED, "CHAINS REQUIRED", "TRACTION TIRES NOT ENOUGH"),
 }
 _UNKNOWN = (gfx.SUN, "CHECK TRIPCHECK")
-_TEXT_ROWS = (13, 23, 32)  # below the title
 _FLAKES = 22
 
 _turn = None  # index in _ROADS
@@ -55,17 +55,18 @@ def _current(report, now):
 
 
 def _lines(report, now):
-    """[(words, color)] for the rows below the title."""
+    """[(words, color, size)] for the rows below the title."""
     if report is None:
-        return [("NO REPORT", gfx.DIM), (_UNKNOWN[1], _UNKNOWN[0])]
+        return [("NO REPORT", gfx.DIM, 1), (_UNKNOWN[1], _UNKNOWN[0], 1)]
     if not _current(report, now):
         _, month, day, hour = timeutil.local(report["at"])[:4]
         when = "%s %d %d %s" % (timeutil.MONTHS[month - 1], day,
                                 hour % 12 or 12, "AM" if hour < 12 else "PM")
-        return [("OLD REPORT", gfx.SUN), (when, gfx.DIM)]
-    surface = _SURFACES.get(report["surface"], ("NO REPORT", gfx.DIM))
+        return [("OLD REPORT", gfx.SUN, 1), (when, gfx.DIM, 1)]
+    words, rgb = _SURFACES.get(report["surface"], ("NO REPORT", gfx.DIM))
     rule = _RULES.get(report["chains"], _UNKNOWN)
-    return [surface] + [(words, rule[0]) for words in rule[1:]]
+    return ([(words, rgb, 1), (rule[1], rule[0], 1)]
+            + [(detail, gfx.WHITE, 0) for detail in rule[2:]])
 
 
 def _span(s, y, middle, half, rgb):
@@ -103,11 +104,11 @@ def draw(s, store, now):
         temp = report["temp_f"]
         _words.text(s, "--°" if temp is None else "%d°" % round(temp),
                     126, 2, gfx.ICE, 1, 1)
-    lines = _lines(report, now)
-    for y, (words, rgb) in zip(_TEXT_ROWS, lines):
-        _words.text(s, words, 3, y, rgb)
-    # A third row of words pushes the far end of the road down.
-    _picture(s, 41 if len(lines) == 3 else 34)
+    y = 13
+    for words, rgb, size in _lines(report, now):
+        _words.text(s, words, 3, y, rgb, size)
+        y += 10 if size else 6
+    _picture(s, y + 1)
     tick(s, store, now, 0)
 
 

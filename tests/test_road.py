@@ -54,10 +54,12 @@ class RoadScreenTests(unittest.TestCase):
         saved = fixture_store()
         road.advance(saved, NOW)
         self.assertEqual(shown(saved), [
-            "SISKIYOU SUMMIT", "34°", "BARE PAVEMENT", "CARRY CHAINS"])
+            "SISKIYOU SUMMIT", "34°", "BARE PAVEMENT", "CARRY CHAINS",
+            "OR TRACTION TIRES"])
         road.advance(saved, NOW)
         self.assertEqual(shown(saved), [
-            "MT ASHLAND ROAD", "24°", "PACKED SNOW", "CARRY CHAINS"])
+            "MT ASHLAND ROAD", "24°", "PACKED SNOW", "CARRY CHAINS",
+            "OR TRACTION TIRES"])
         road.advance(saved, NOW)
         self.assertEqual(shown(saved)[0], "SISKIYOU SUMMIT")
 
@@ -67,19 +69,20 @@ class RoadScreenTests(unittest.TestCase):
 
     def test_each_surface_code(self):
         words = {1: "BARE PAVEMENT", 2: "SPOTS OF ICE", 3: "BLACK ICE",
-                 4: "STANDING WATER", 5: "BROKEN SNOW", 6: "PACKED SNOW",
-                 0: "NO REPORT", 7: "NO REPORT", None: "NO REPORT"}
+                 4: "STANDING WATER", 5: "SNOW BREAKING UP",
+                 6: "PACKED SNOW", 0: "NO REPORT", 7: "NO REPORT", None: "NO REPORT"}
         for code, said in words.items():
             self.assertEqual(shown(store(surface=code))[2], said, code)
 
     def test_each_chain_rule(self):
         rules = {
             "0": ["NO CHAIN RULE"],
-            "A": ["CARRY CHAINS"],
-            "B": ["CHAINS: TOWING/10K+"],
-            "B1": ["CHAINS: TOWING/10K+"],
-            "C": ["CHAINS/TRACTION TIRES", "TOWING/10K+: CHAINS"],
-            "D": ["CHAINS REQUIRED"],
+            "A": ["CARRY CHAINS", "OR TRACTION TIRES"],
+            "B": ["CHAINS IF TOWING", "REQUIRED. ALSO OVER 10,000 LB"],
+            "B1": ["CHAINS IF TOWING", "REQUIRED. ALSO OVER 10,000 LB"],
+            "C": ["CHAINS REQUIRED", "TRACTION TIRES OK UNDER 10,000",
+                  "LB IF NOT TOWING"],
+            "D": ["CHAINS REQUIRED", "TRACTION TIRES NOT ENOUGH"],
             "E": ["CHECK TRIPCHECK"],
             None: ["CHECK TRIPCHECK"],
         }
@@ -137,7 +140,7 @@ class RoadScreenTests(unittest.TestCase):
 
     def test_all_text_is_on_black_above_the_picture_and_apart(self):
         cases = [dict(temp_f=-40, surface=4, chains=code)
-                 for code in ("0", "A", "B", "C", "D", "E")]
+                 for code in ("0", "A", "B", "B1", "C", "D", "E")]
         cases += [dict(temp_f=120, chains="C", snowing=True),
                   dict(until=NOW - 1),
                   dict(at=timeutil.parse_iso("2026-09-30T19:00:00Z"))]
@@ -156,6 +159,13 @@ class RoadScreenTests(unittest.TestCase):
                     self.assertLess(a[4], top, a)
                     for b in boxes[i + 1:]:
                         self.assertFalse(overlaps(a, b), (a, b))
+
+    def test_the_ground_is_dim_and_the_road_edges_are_bright(self):
+        s = drawn(road, store())
+        ground = s.palette[s.bitmap[0, 63]]
+        self.assertTrue(all(ground >> n & 255 <= 0x49 for n in (16, 8, 0)))
+        self.assertIn(gfx.WHITE, [s.palette[s.bitmap[x, 63]]
+                                  for x in range(20, 40)])
 
     def test_snow_falls_only_when_it_is_snowing_and_never_over_words(self):
         def moved(snowing):
