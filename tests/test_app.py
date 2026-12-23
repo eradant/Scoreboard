@@ -281,7 +281,7 @@ OPEN_METEO = {"home", "mountains", "recent_snow", "freezing", "air"}
 
 
 class Everything:
-    """A screen that puts all twelve sources in use."""
+    """A screen that puts all the sources in use."""
 
     NAME = "right_now"
     NEEDS = ()
@@ -422,9 +422,9 @@ class UnknownTimeTests(unittest.TestCase):
                   sources=tuple(source for source, _ in FIXTURES))
         rig.network.failing = set(names)
         rig.start()
-        self.assertEqual(len(rig.network.fetched()), 12)  # start-up: all
+        self.assertEqual(len(rig.network.fetched()), len(names))  # start-up: all
         tried = set()
-        for _ in range(12):
+        for _ in range(len(names)):
             before = len(rig.network.fetched())
             swept_at = rig.app._swept_at
             while rig.app._swept_at == swept_at:

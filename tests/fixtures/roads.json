@@ -1,0 +1,87 @@
+{
+ "organization-information": {
+  "organization-id": "us.or..dot",
+  "organization-name": "ODOT",
+  "last-update-time": "2026-12-23T03:39:41.205Z"
+ },
+ "road-weather-reports": [
+  {
+   "station-id": 70,
+   "entry-time": "2026-12-22T15:25:12.277-08:00",
+   "expiry-time": "2026-12-22T23:25:00-08:00",
+   "location": {
+    "location-name": "SISKIYOU SUMMIT SB",
+    "route-id": "I5",
+    "hwy-id": "1",
+    "direction": "SB",
+    "start-location": {
+     "start-lat": 42.14506,
+     "start-long": -122.63873,
+     "start-milepost": 11.0
+    },
+    "end-location": {
+     "end-lat": 42.01901,
+     "end-long": -122.61092,
+     "end-milepost": 1.0
+    }
+   },
+   "air-temperature": 1.1,
+   "adjacent-snow-depth": 6.0,
+   "weather-conditions": {
+    "weather-id": 4.0
+   },
+   "road-conditions": {
+    "road-cond-id": 1.0
+   },
+   "commercial-vehicle-restriction": {
+    "restriction-id": 0.0,
+    "restriction-type": "No Restriction"
+   },
+   "driving-restriction": {
+    "restriction-id": "A",
+    "restriction-start-milepost": 0.0,
+    "restriction-end-milepost": 0.0
+   },
+   "comments": ""
+  },
+  {
+   "station-id": 72,
+   "entry-time": "2026-12-22T16:04:07.267-08:00",
+   "expiry-time": "2026-12-23T00:03:00-08:00",
+   "location": {
+    "location-name": "MT ASHLAND SKI ROAD",
+    "route-id": "OR273",
+    "hwy-id": "273",
+    "start-location": {
+     "start-lat": 42.13153,
+     "start-long": -122.61224,
+     "start-milepost": 0.0
+    },
+    "end-location": {
+     "end-lat": 42.06457,
+     "end-long": -122.60267,
+     "end-milepost": 7.5
+    }
+   },
+   "air-temperature": -4.4,
+   "snowfall-accum-rate": 0.0,
+   "adjacent-snow-depth": 12.0,
+   "weather-conditions": {
+    "weather-id": 2.0
+   },
+   "road-conditions": {
+    "road-cond-id": 6.0
+   },
+   "commercial-vehicle-restriction": {
+    "restriction-id": 0.0,
+    "restriction-type": "No Restriction"
+   },
+   "driving-restriction": {
+    "restriction-id": "A",
+    "restriction-start-milepost": 0.0,
+    "restriction-end-milepost": 0.0
+   },
+   "comments": ""
+  }
+ ]
+}

@@ -10,8 +10,8 @@ sys.path.append(ROOT)
 import config
 import timeutil
 from sources import (air, fires, freezing, home, mountains, passes,
-                     recent_snow, river, river_forecast, river_week, shasta,
-                     snotel)
+                     recent_snow, river, river_forecast, river_week, roads,
+                     shasta, snotel)
 
 SETTINGS = {"HOME_LAT": "42.43", "HOME_LON": "-123.32"}
 NOW = timeutil.parse_iso("2026-12-23T01:30:00Z")  # Dec 22, 17:30 Pacific
@@ -20,12 +20,12 @@ FIXTURES = {
     home: "home", mountains: "mtn", recent_snow: "recent_snow",
     freezing: "freezing", river: "usgs", river_week: "week",
     river_forecast: "fc", snotel: "sno", shasta: "shasta", air: "aqi",
-    fires: "fire", passes: "iss",
+    fires: "fire", passes: "iss", roads: "roads",
 }
 REFRESH = {
     home: 900, mountains: 3600, recent_snow: 3600, freezing: 3600, river: 900,
     river_week: 21600, river_forecast: 3600, snotel: 21600, shasta: 21600,
-    air: 1800, fires: 1800, passes: 21600,
+    air: 1800, fires: 1800, passes: 21600, roads: 900,
 }
 
 
@@ -454,6 +454,74 @@ class PassTests(unittest.TestCase):
         doc["passes"][0]["max_elevation"] = None
         doc["passes"][1]["end"] = None
         self.assertEqual(len(parse(passes, doc)), len(doc["passes"]) - 2)
+
+
+class RoadTests(unittest.TestCase):
+    def reports(self):
+        """The saved reply, with its reports by station."""
+        doc = fixture(roads)
+        return doc, {r["station-id"]: r for r in doc["road-weather-reports"]}
+
+    def test_both_roads(self):
+        data = parse(roads)
+        self.assertEqual(sorted(data), ["ashland", "shasta"])
+        shasta_road, ashland = data["shasta"], data["ashland"]
+        self.assertAlmostEqual(shasta_road.pop("temp_f"), 33.98, 2)
+        self.assertEqual(shasta_road, {
+            "surface": 1, "chains": "A", "snowing": False,
+            "at": timeutil.parse_iso("2026-12-22T23:25:12Z"),
+            "until": timeutil.parse_iso("2026-12-23T07:25:00Z")})
+        self.assertAlmostEqual(ashland["temp_f"], 24.08, 2)
+        self.assertEqual((ashland["surface"], ashland["chains"]), (6, "A"))
+
+    def test_matched_by_station_not_by_order(self):
+        doc = fixture(roads)
+        doc["road-weather-reports"].reverse()
+        self.assertEqual(parse(roads, doc), parse(roads))
+
+    def test_one_road_missing_or_broken_keeps_the_other(self):
+        for breakage in (None, "x", {}, {"station-id": 72},
+                         {"station-id": 72, "entry-time": "soon"},
+                         {"station-id": 72, "entry-time": None}):
+            doc, by_station = self.reports()
+            doc["road-weather-reports"] = [breakage, by_station[70]]
+            with self.subTest(breakage=breakage):
+                self.assertEqual(list(parse(roads, doc)), ["shasta"])
+
+    def test_null_and_absent_fields(self):
+        for empty in (None, {}, "x"):
+            doc, by_station = self.reports()
+            report = by_station[72]
+            for name in ("expiry-time", "air-temperature", "road-conditions",
+                         "weather-conditions", "driving-restriction"):
+                report[name] = empty
+            got = parse(roads, doc)["ashland"]
+            self.assertEqual(
+                [got[k] for k in ("temp_f", "surface", "chains", "until",
+                                  "snowing")],
+                [None, None, None, None, False], empty)
+            self.assertIn("shasta", parse(roads, doc))
+        doc, by_station = self.reports()
+        by_station[72] = {k: by_station[72][k]
+                          for k in ("station-id", "entry-time")}
+        doc["road-weather-reports"] = [by_station[72]]
+        self.assertIsNone(parse(roads, doc)["ashland"]["chains"])
+
+    def test_snowing_only_for_the_snow_weather_codes(self):
+        for code, snowing in ((0, False), (6, False), (7.0, True), (8, True),
+                              (9, False), (91, False), (None, False)):
+            doc, by_station = self.reports()
+            by_station[72]["weather-conditions"]["weather-id"] = code
+            self.assertIs(parse(roads, doc)["ashland"]["snowing"], snowing,
+                          code)
+
+    def test_the_key_is_a_header_and_never_in_the_url(self):
+        settings = {"TRIPCHECK_KEY": "not-a-real-key"}
+        self.assertEqual(
+            roads.url(settings, NOW),
+            "https://api.odot.state.or.us/tripcheck/RW/Reports?StationId=70,72")
+        self.assertEqual(roads.headers(settings),
+                         {"Ocp-Apim-Subscription-Key": "not-a-real-key"})
 
 
 class BadValueTests(unittest.TestCase):

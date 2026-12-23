@@ -24,8 +24,7 @@ sys.path.append(os.path.join(ROOT, "tools"))
 from fakes import FIXTURES, NOW, SETTINGS, Bitmap, Palette
 
 SECRETS = dict(SETTINGS, CIRCUITPY_WIFI_SSID="test-network",
-               CIRCUITPY_WIFI_PASSWORD="test-password",
-               TRIPCHECK_KEY="test-key")
+               CIRCUITPY_WIFI_PASSWORD="test-password")
 UNSET = 946684800
 
 
@@ -145,7 +144,10 @@ class Board:
                 pass
 
             def get(self, url, *, headers, timeout):
-                assert headers == {"User-Agent": "curl/8.7.1"}
+                expected = {"User-Agent": "curl/8.7.1"}
+                if "tripcheck" in url:  # the only request that carries a key
+                    expected["Ocp-Apim-Subscription-Key"] = "test-key"
+                assert headers == expected
                 assert timeout == 15
                 board.requests.append(url)
                 return Response(url)
@@ -223,14 +225,14 @@ class BoardTests(unittest.TestCase):
         board = Board(60, presses=((15, 0), (20, 1), (40, 1)))
         out = board.run()
         self.assertRegex(
-            out, r"^status up_min=0 free=1234567 ok=11 failed=0 frame_ms=0"
+            out, r"^status up_min=0 free=1234567 ok=12 failed=0 frame_ms=0"
                  r" shown=1 missing=\S+ reset=POWER_ON\n$")
         self.assertGreater(board.refreshes, 500)  # about 15 to 20 a second
         self.assertEqual(board.presses, [])
-        # At start up, each once: home, air, passes, three river and five
-        # snow sources.
-        self.assertEqual(len(board.requests), 11)
-        self.assertEqual(board.closed, 11)
+        # At start up, each once: home, air, passes, roads, three river and
+        # five snow sources.
+        self.assertEqual(len(board.requests), 12)
+        self.assertEqual(board.closed, 12)
         self.assertEqual(board.epoch, NOW)
         self.assertEqual(board.wifi_connects, [5])
         self.assertIn((0, 0, 255), board.colors)

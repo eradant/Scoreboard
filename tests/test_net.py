@@ -180,6 +180,70 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(data, 1)
         self.assertIn("ValueError", out)
 
+class HeaderTests(unittest.TestCase):
+    """A source may send headers of its own, such as a key."""
+
+    KEY = "not-a-real-key"
+
+    class Keyed(Source):
+        def headers(self, settings):
+            return {"X-Key": settings["KEY"]}
+
+        def parse(self, doc, settings):
+            return doc
+
+    def fetch(self, status=200, error=None):
+        """(what was sent, the error's text, what was printed)."""
+        sent = {}
+        key = self.KEY
+
+        class Response:
+            status_code = status
+            headers = {}
+
+            def json(self):
+                return {}
+
+            def close(self):
+                pass
+
+        class Session:
+            def get(self, url, headers, timeout):
+                sent.update(url=url, headers=headers)
+                if error:
+                    raise error("could not send " + key)
+                return Response()
+
+        raised = ""
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, {"rtc": types.ModuleType("rtc")}), \
+                mock.patch.object(net, "_new_connection", Session), \
+                contextlib.redirect_stdout(out):
+            try:
+                net.fetch(self.Keyed("k"), {"KEY": key})
+            except net.FetchError as failure:
+                raised = str(failure)
+        return sent, raised, out.getvalue()
+
+    def test_headers_are_added_to_the_usual_ones(self):
+        sent = self.fetch()[0]
+        self.assertEqual(sent["headers"],
+                         dict(net._HEADERS, **{"X-Key": self.KEY}))
+        self.assertNotIn(self.KEY, sent["url"])
+        self.assertNotIn("X-Key", net._HEADERS)
+
+    def test_a_failure_never_says_the_key(self):
+        for case, said in (({"status": 401}, "status 401"),
+                           ({"status": 429}, "status 429"),
+                           ({"error": OSError}, "OSError")):
+            _, raised, printed = self.fetch(**case)
+            self.assertEqual(raised, said)
+            self.assertNotIn(self.KEY, printed)
+
+    def test_without_the_header_setting_a_source_is_not_usable(self):
+        self.assertFalse(net.usable(self.Keyed("k"), {}))
+        self.assertTrue(net.usable(self.Keyed("k"), {"KEY": "x"}))
+
 
 if __name__ == "__main__":
     unittest.main()

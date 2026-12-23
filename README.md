@@ -30,6 +30,7 @@ turn.
 | Rain or snow line | Freezing level against each mountain | November to April |
 | Season snowpack | Water in the snow compared with normal | November to April |
 | Wildfire watch | Fires within 75 miles, and the two nearest | June to October |
+| Road to the mountain | One road at a time: pavement, chain rule, temperature | November to April, with a key |
 | Aurora | A light show, behind the DOWN button | All year |
 
 Outside November to April, River outlook and Best time to go out take the
@@ -39,9 +40,11 @@ A small amber dot in the bottom right corner means the data has missed three
 refreshes. After 12 hours it is too old to show, and the screen drops out until
 new data arrives. Without Wi-Fi the screens that only need the time keep going.
 
-**Not built yet:** a "Road to the mountain" screen. It needs a free key from
-Oregon TripCheck, and will be written once there is one. `config.py` and
-`settings.example.toml` already have a place for it.
+Road to the mountain takes turns between Siskiyou Summit (I-5 southbound, the
+way to Mt Shasta) and the Mt Ashland ski road. The reports are Oregon's, so
+**there is nothing about California roads beyond the summit**; check those
+before driving on to Shasta. A report that has run out, or is over 12 hours
+old, shows as OLD REPORT with its time.
 
 ## Buttons
 
@@ -60,7 +63,7 @@ An alert takes the panel for 20 seconds, at most once every five minutes each.
 
 ## What comes from where
 
-All of it is free and needs no key.
+All of it is free, and only the road reports need a key.
 
 | What | Source | Refreshed |
 |---|---|---|
@@ -73,6 +76,7 @@ All of it is free and needs no key.
 | Mt Shasta snow depth | California CDEC | 6 hours |
 | Air quality | Open-Meteo | 30 minutes |
 | Fires (June to October) | Federal wildfire incident feed | 30 minutes |
+| Road reports (November to April) | Oregon TripCheck, with a key | 15 minutes |
 | Space station passes | g7vrd satellite pass service | 6 hours |
 | Sun, moon, sky events, planets, river normals | Worked out, or stored in `tables.py` | - |
 
@@ -107,10 +111,15 @@ Then edit the copy on the drive:
   Without them Right now, Next 24 hours, Best time to go out, Smoke and air
   and Wildfire watch are left out, Night sky has no station passes, and sunrise
   and sunset are worked out for a public river gauge instead.
-- `TRIPCHECK_KEY`: leave blank for now.
+- `TRIPCHECK_KEY`: the key for Road to the mountain. It is free: sign up for
+  the TripCheck API on the Oregon Department of Transportation's developer
+  portal, subscribe to its data, and copy your subscription key here. Without
+  it the screen is left out, and the status line counts `road` as missing from
+  November to April.
 
-**Never commit `settings.toml`.** It holds the Wi-Fi password and your location,
-and this repository is public. git ignores it, and deploying never touches it.
+**Never commit `settings.toml`.** It holds the Wi-Fi password, your key and
+your location, and this repository is public. git ignores it, and deploying
+never touches it.
 
 ## Deploying
 

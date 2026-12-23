@@ -91,6 +91,18 @@ def _set_clock(headers):
         print("clock not set:", type(error).__name__)
 
 
+def _request(source, settings, now):
+    """(address, headers) to ask for a source's data.
+
+    Raises KeyError if a setting that either needs is missing.
+    """
+    headers = dict(_HEADERS)
+    extra = getattr(source, "headers", None)
+    if extra:
+        headers.update(extra(settings))
+    return source.url(settings, now), headers
+
+
 def fetch(source, settings):
     """Download and parse one source, setting the clock on the way.
 
@@ -98,8 +110,8 @@ def fetch(source, settings):
     """
     response = None
     try:
-        url = source.url(settings, int(time.time()))
-        response = _new_connection().get(url, headers=_HEADERS,
+        url, headers = _request(source, settings, int(time.time()))
+        response = _new_connection().get(url, headers=headers,
                                          timeout=config.FETCH_TIMEOUT)
         if response.status_code != 200:
             raise FetchError("status %d" % response.status_code)
@@ -120,7 +132,7 @@ def fetch(source, settings):
 def usable(source, settings):
     """False if the source needs a setting that is not there."""
     try:
-        source.url(settings, config.TIME_KNOWN_EPOCH)
+        _request(source, settings, config.TIME_KNOWN_EPOCH)
     except KeyError:
         return False
     return True

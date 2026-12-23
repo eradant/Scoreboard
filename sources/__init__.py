@@ -1,7 +1,8 @@
 """One module per web source, and what they share.
 
-Each module has NAME, REFRESH_S, url(settings, now) and parse(doc, settings).
-parse takes a decoded JSON reply and raises ValueError if nothing in it is
+Each module has NAME, REFRESH_S, url(settings, now) and parse(doc, settings),
+and headers(settings) if the request needs its own. A KeyError from url or
+headers means a setting is missing, and the source is not used. parse takes a decoded JSON reply and raises ValueError if nothing in it is
 usable, so that the caller keeps its last good data.
 """
 

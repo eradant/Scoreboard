@@ -1,0 +1,139 @@
+{
+ "organization-information": {
+  "organization-id": "us.or..dot",
+  "organization-name": "ODOT",
+  "last-update-time": "2026-12-22T11:49:22.9Z"
+ },
+ "road-weather-items": {
+  "weather-condition-list": [
+   {
+    "weather-id": 0,
+    "weather-desc": "No Report"
+   },
+   {
+    "weather-id": 1,
+    "weather-desc": "Clear / No Precip"
+   },
+   {
+    "weather-id": 2,
+    "weather-desc": "Partly Cloudy"
+   },
+   {
+    "weather-id": 3,
+    "weather-desc": "Overcast"
+   },
+   {
+    "weather-id": 4,
+    "weather-desc": "Ground Fog"
+   },
+   {
+    "weather-id": 5,
+    "weather-desc": "Intermittent Showers"
+   },
+   {
+    "weather-id": 6,
+    "weather-desc": "Rain"
+   },
+   {
+    "weather-id": 7,
+    "weather-desc": "Snow Flurries"
+   },
+   {
+    "weather-id": 8,
+    "weather-desc": "Snow Hard/Continuous"
+   },
+   {
+    "weather-id": 9,
+    "weather-desc": "Severe Weather Alert"
+   },
+   {
+    "weather-id": 91,
+    "weather-desc": "SWA-Freezing Rain"
+   },
+   {
+    "weather-id": 92,
+    "weather-desc": "SWA-High Winds"
+   },
+   {
+    "weather-id": 93,
+    "weather-desc": "SWA-Whiteout"
+   },
+   {
+    "weather-id": 94,
+    "weather-desc": "SWA-Dust Storm"
+   },
+   {
+    "weather-id": 95,
+    "weather-desc": "SWA-Falling Trees"
+   }
+  ],
+  "road-condition-list": [
+   {
+    "road-cond-id": 0,
+    "road-cond-desc": "No Report"
+   },
+   {
+    "road-cond-id": 1,
+    "road-cond-desc": "Bare Pavement"
+   },
+   {
+    "road-cond-id": 2,
+    "road-cond-desc": "Spots of Ice"
+   },
+   {
+    "road-cond-id": 3,
+    "road-cond-desc": "Black Ice"
+   },
+   {
+    "road-cond-id": 4,
+    "road-cond-desc": "Standing Water / Flooding"
+   },
+   {
+    "road-cond-id": 5,
+    "road-cond-desc": "Snow Pack Breaking Up"
+   },
+   {
+    "road-cond-id": 6,
+    "road-cond-desc": "Packed Snow"
+   }
+  ],
+  "commercial-vehicle-restriction-list": [
+   {
+    "restriction-id": 0,
+    "restriction-desc": "<No Restriction>",
+    "restriction-type": "No Restriction"
+   },
+   {
+    "restriction-id": 1,
+    "restriction-desc": "Visibility of less than 500 feet. Oversized loads drive by your permit.",
+    "restriction-type": "Limited Visibility"
+   }
+  ],
+  "driving-restriction-list": [
+   {
+    "restriction-id": "0",
+    "restriction-desc": "<No Restriction>"
+   },
+   {
+    "restriction-id": "A",
+    "restriction-desc": "Carry Chains or Traction Tires"
+   },
+   {
+    "restriction-id": "B",
+    "restriction-desc": "Chains Required on vehicles towing or over 10,000 GVW"
+   },
+   {
+    "restriction-id": "B1",
+    "restriction-desc": "Chains Required on vehicles towing or single drive axle over 10,000 GVW"
+   },
+   {
+    "restriction-id": "C",
+    "restriction-desc": "Chains Required. Traction tires allowed in place of chains on vehicles under 10,000 GVW and not towing. Vehicles towing must use chains."
+   },
+   {
+    "restriction-id": "D",
+    "restriction-desc": "Chains Required. Traction tires alone are not sufficient. See additional details."
+   }
+  ]
+ }
+}

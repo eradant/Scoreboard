@@ -12,18 +12,19 @@ if ROOT not in sys.path:
     sys.path.append(ROOT)
 
 from sources import (air, fires, freezing, home, mountains, passes,
-                     recent_snow, river, river_forecast, river_week, shasta,
-                     snotel)
+                     recent_snow, river, river_forecast, river_week, roads,
+                     shasta, snotel)
 from store import Store
 
 NOW = 1797988800  # Dec 22 2026, 5:20 PM Pacific
-# A public river gauge, not anybody's home.
-SETTINGS = {"HOME_LAT": "42.43", "HOME_LON": "-123.32"}
+# A public river gauge, not anybody's home, and a made-up road service key.
+SETTINGS = {"HOME_LAT": "42.43", "HOME_LON": "-123.32",
+            "TRIPCHECK_KEY": "test-key"}
 FIXTURES = (
     (home, "home"), (mountains, "mtn"), (recent_snow, "recent_snow"),
     (freezing, "freezing"), (river, "usgs"), (river_week, "week"),
     (river_forecast, "fc"), (snotel, "sno"), (shasta, "shasta"),
-    (air, "aqi"), (fires, "fire"), (passes, "iss"),
+    (air, "aqi"), (fires, "fire"), (passes, "iss"), (roads, "roads"),
 )
 
 
