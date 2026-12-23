@@ -50,7 +50,7 @@ def _water(s, store, now, cfs):
     first, last = points[0][0], points[-1][0]
     for x in range(gfx.WIDTH):
         if first - 0.5 <= x <= last + 0.5:
-            y = _surface[x] = row(rivers.curve(points, x))
+            y = _surface[x] = row(gfx.curve(points, x))
             s.px(x, y, gfx.WHITE)
             s.rect(x, y + 1, 1, 5, _SHALLOW)
             s.rect(x, y + 6, 1, gfx.HEIGHT, _DEEP)

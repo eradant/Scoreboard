@@ -80,7 +80,7 @@ def _number(s, cfs, when, rgb):
 def _day_labels(s, now):
     clear_of_now = _NOW_X + s.width("NOW", 0) / 2 + 2
     for day in range(7):
-        noon = rivers.noon(now) + day * timeutil.DAY
+        noon = timeutil.noon(now) + day * timeutil.DAY
         label = timeutil.WEEKDAYS[timeutil.local(noon)[5]]
         x, half = _x(noon, now), s.width(label, 0) / 2
         if x - half >= clear_of_now and x + half <= gfx.WIDTH:
@@ -89,7 +89,7 @@ def _day_labels(s, now):
 
 def _chart(s, store, now, forecast, measured, current):
     """Measured flow as a solid line, then the forecast dotted from now."""
-    past = [(_x(rivers.noon(now) - ago * timeutil.DAY, now), cfs)
+    past = [(_x(timeutil.noon(now) - ago * timeutil.DAY, now), cfs)
             for ago, cfs in rivers.past_days(store, now, 3)]
     if measured is not None:
         past.append((_NOW_X, measured))
@@ -100,20 +100,20 @@ def _chart(s, store, now, forecast, measured, current):
     # The scale takes in only what is on the panel.
     values = [cfs for x, cfs in past + future if 0 <= x < gfx.WIDTH]
     if past:
-        values.append(rivers.curve(past, 0))
+        values.append(gfx.curve(past, 0))
     row = rivers.chart(values or [0], _BOTTOM, _RISE)
 
     # Neither line goes beyond its own first and last point.
     if past:
         for x in range(max(0, math.ceil(past[0][0])),
                        min(_NOW_X, int(past[-1][0]) + 1)):
-            y = row(rivers.curve(past, x))
+            y = row(gfx.curve(past, x))
             s.rect(x, y + 1, 1, _BOTTOM - y, _PAST_FILL)
             s.px(x, y, gfx.ICE)
     if future:
         for x in range(max(_NOW_X, math.ceil(future[0][0])),
                        min(gfx.WIDTH, int(future[-1][0]) + 1)):
-            y = row(rivers.curve(future, x))
+            y = row(gfx.curve(future, x))
             for j in range(y + 1, _BOTTOM + 1):
                 if (x + j) % 2:
                     s.px(x, j, _FUTURE_FILL)

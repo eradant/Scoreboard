@@ -36,7 +36,7 @@ def _river(s, flows):
     widths = [(x, _half_width(flows[gauge]))
               for _, gauge, x, _ in _ALONG if flows[gauge] is not None]
     for x in range(gfx.WIDTH):
-        half = rivers.curve(widths, x) if widths else 1
+        half = gfx.curve(widths, x) if widths else 1
         top = max(_TOP, math.floor(_centre(x) - half + 0.5))
         bottom = min(_BOTTOM, math.floor(_centre(x) + half + 0.5))
         s.rect(x, top, 1, bottom - top + 1, _RIVER)

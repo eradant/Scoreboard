@@ -169,10 +169,14 @@ class App:
     def _put_up(self, screen, now):
         """Draw a screen unless it is up already; False if it fails to."""
         looks = self._looks(screen, now)
-        if screen is self.screen and looks == self._seen:
+        # A screen with advance() shows something new on each turn.
+        advance = getattr(screen, "advance", None)
+        if not advance and screen is self.screen and looks == self._seen:
             return True
         self.screen = screen
         try:
+            if advance:
+                advance(self.store, now)
             screen.draw(self.surface, self.store, now)
         except Exception as error:
             if screen.NAME == "aurora":

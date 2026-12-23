@@ -124,10 +124,13 @@ class Board:
                 self.url = url
 
             def json(self):
-                for source, name in FIXTURES:
-                    if source.url(SETTINGS, NOW).split("?")[0] \
-                            == self.url.split("?")[0]:
-                        break
+                # Several sources share an address, so compare the whole
+                # request first; some carry dates, and match on the address.
+                asked = {source.url(SETTINGS, NOW): name
+                         for source, name in FIXTURES}
+                name = asked.get(self.url) or next(
+                    name for url, name in asked.items()
+                    if url.split("?")[0] == self.url.split("?")[0])
                 path = os.path.join(ROOT, "tests", "fixtures",
                                     name + ".json")
                 with open(path) as f:
@@ -217,9 +220,9 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertGreater(board.refreshes, 500)  # about 15 to 20 a second
         self.assertEqual(board.presses, [])
-        # home and the three river sources, each once, at start up
-        self.assertEqual(len(board.requests), 4)
-        self.assertEqual(board.closed, 4)
+        # At start up, each once: home, three river and five snow sources.
+        self.assertEqual(len(board.requests), 9)
+        self.assertEqual(board.closed, 9)
         self.assertEqual(board.epoch, NOW)
         self.assertEqual(board.wifi_connects, [5])
         self.assertIn((0, 0, 255), board.colors)
@@ -239,7 +242,7 @@ class BoardTests(unittest.TestCase):
         out = board.run(secrets={"CIRCUITPY_WIFI_SSID": "test-network",
                                  "CIRCUITPY_WIFI_PASSWORD": "test-password"})
         self.assertEqual(out, "")
-        self.assertEqual(len(board.requests), 3)  # home needs coordinates
+        self.assertEqual(len(board.requests), 8)  # home needs coordinates
 
     def test_every_screen_module_is_registered(self):
         with open(os.path.join(ROOT, "code.py")) as f:

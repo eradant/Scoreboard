@@ -542,6 +542,30 @@ class SameScreenTests(unittest.TestCase):
         self.assertEqual(rig.screen, "clock")
 
 
+class TurnTests(unittest.TestCase):
+    def turns(self, screens, seconds):
+        """(times advanced, times drawn) of the clock, told of its turns."""
+        counts = []
+        original = clock.draw
+        with mock.patch.object(clock, "advance", create=True,
+                               new=lambda store, now: counts.append("turn")):
+            with mock.patch.object(
+                    clock, "draw",
+                    lambda *args: counts.append("draw") or original(*args)):
+                rig = Rig(screens=screens)
+                rig.start()
+                rig.run(seconds)
+        return counts
+
+    def test_a_screen_is_told_of_each_turn_before_it_draws(self):
+        counts = self.turns((clock, aurora), 25)
+        # Three turns of a lone screen: each one is new and so is drawn.
+        self.assertEqual(counts, ["turn", "draw"] * 3)
+
+    def test_motion_frames_are_not_turns(self):
+        self.assertEqual(self.turns((clock, aurora), 9), ["turn", "draw"])
+
+
 class AgeingTests(unittest.TestCase):
     def test_a_lone_still_screen_blanks_a_gauge_that_grows_too_old(self):
         rig = Rig(screens=(down_the_rogue, aurora), sources=(river,))

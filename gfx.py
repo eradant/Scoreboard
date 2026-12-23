@@ -52,6 +52,22 @@ def mix(a, b, k):
     return mixed
 
 
+def curve(points, x):
+    """The value at x of straight lines through [(x, value)] sorted by x.
+
+    Beyond the ends it stays at the end value.
+    """
+    left = points[0]
+    for right in points:
+        if x <= right[0]:
+            if right[0] == left[0]:
+                return right[1]
+            k = max(0, (x - left[0]) / (right[0] - left[0]))
+            return left[1] + (right[1] - left[1]) * k
+        left = right
+    return left[1]
+
+
 def _noise(n):
     """A fixed pseudo-random number from 0 to 1 for each n."""
     s = math.sin(n * 127.1 + 11.7) * 43758.5453

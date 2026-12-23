@@ -111,10 +111,25 @@ def local(epoch):
             _weekday(days))
 
 
+def noon(epoch):
+    """That day's local noon, give or take the hour of a clock change."""
+    hour, minute = local(epoch)[3:5]
+    return epoch - hour * 3600 - minute * 60 + DAY // 2
+
+
+def date(epoch, days=0):
+    """(year, month, day) in Pacific time, that many days after epoch."""
+    return local(noon(epoch) + days * DAY)[:3]
+
+
+def days_to_saturday(epoch):
+    """Days from today to the coming Saturday; 0 on a Saturday."""
+    return (_SATURDAY - _weekday(_local_days(epoch))) % 7
+
+
 def next_saturday(epoch):
     """(year, month, day) of the coming Saturday, today included."""
-    today = _local_days(epoch)
-    return _civil_from_days(today + (_SATURDAY - _weekday(today)) % 7)
+    return _civil_from_days(_local_days(epoch) + days_to_saturday(epoch))
 
 
 def days_until(epoch, month, day):

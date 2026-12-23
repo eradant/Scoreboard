@@ -15,12 +15,6 @@ def reading(store, gauge, now):
     return dict.fromkeys(_FIELDS)
 
 
-def noon(now):
-    """Today's local noon, give or take the hour of a clock change."""
-    hour, minute = timeutil.local(now)[3:5]
-    return now - hour * 3600 - minute * 60 + timeutil.DAY // 2
-
-
 def past_days(store, now, count):
     """[(days ago, mean cfs)] of the last count days there are, oldest first."""
     if store.expired("river_week", now):
@@ -29,7 +23,7 @@ def past_days(store, now, count):
              for year, month, day, cfs in store.get("river_week")}
     days = []
     for ago in range(count, 0, -1):
-        date = timeutil.local(noon(now) - ago * timeutil.DAY)[:3]
+        date = timeutil.date(now, -ago)
         if date in flows:
             days.append((ago, flows[date]))
     return days
@@ -43,22 +37,6 @@ def commas(number):
     while len(digits) > 3:
         digits, grouped = digits[:-3], "," + digits[-3:] + grouped
     return ("-" if number < 0 else "") + digits + grouped
-
-
-def curve(points, x):
-    """The value at x of straight lines through [(x, value)] sorted by x.
-
-    Beyond the ends it stays at the end value.
-    """
-    left = points[0]
-    for right in points:
-        if x <= right[0]:
-            if right[0] == left[0]:
-                return right[1]
-            k = max(0, (x - left[0]) / (right[0] - left[0]))
-            return left[1] + (right[1] - left[1]) * k
-        left = right
-    return left[1]
 
 
 def chart(values, bottom, rise):

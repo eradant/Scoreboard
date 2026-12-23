@@ -123,6 +123,16 @@ class SkyTests(unittest.TestCase):
         self.assert_within(rise, utc(2027, 6, 21, 12, 36), 180)
         self.assert_within(sets, utc(2027, 6, 22, 3, 52), 180)
 
+    def test_dates_either_side_of_today(self):
+        late = utc(2027, 1, 1, 7, 30)  # 11:30 PM on Dec 31
+        self.assertEqual(timeutil.date(late), (2026, 12, 31))
+        self.assertEqual(timeutil.date(late, 1), (2027, 1, 1))
+        self.assertEqual(timeutil.date(late, -2), (2026, 12, 29))
+        # Across the spring clock change, from just before midnight.
+        self.assertEqual(timeutil.date(utc(2027, 3, 14, 7, 30), 1),
+                         (2027, 3, 14))
+        self.assertEqual(timeutil.local(timeutil.noon(late))[3], 12)
+
     def test_moon_near_full(self):
         percent_lit, waxing = timeutil.moon(DEC_22_EVENING)
         self.assertIsInstance(percent_lit, int)
