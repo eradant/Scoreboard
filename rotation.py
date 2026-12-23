@@ -1,4 +1,4 @@
-"""Which screen comes next: loops, seasons and the two buttons."""
+"""Which screen comes next: loops, seasons, alerts and the two buttons."""
 
 import timeutil
 
@@ -15,10 +15,14 @@ class Rotation:
         self._standing_in = False  # Aurora is up only for want of another
         self.aurora_on = False
         self.resumed = False  # next() went back to the interrupted screen
+        self._alert = None  # (name, subjects) of the alert that is up
+        self._after_alert = False  # no screen has been shown since an alert
+        self._alerted = {}  # alert name -> epoch it was last shown
+        self._silenced = {}  # (alert name, subject) -> local date of the UP
 
     def _in_season(self, name, month):
         c = self._config
-        if name in c.SNOW_SCREENS:
+        if name in c.SNOW_SCREENS or name in c.SNOW_ALERTS:
             return month in c.SNOW_MONTHS
         if name in c.FIRE_SCREENS:
             return month in c.FIRE_MONTHS
@@ -70,6 +74,7 @@ class Rotation:
     def next(self, store, now):
         """The screen to show now; Aurora when now is None or nothing is ready."""
         self.resumed = False
+        self._alert = None
         if self.aurora_on:
             return self._screens["aurora"]
         if now is None:
@@ -82,11 +87,13 @@ class Rotation:
             return self.fallback()
         self._current = name
         self._standing_in = False
+        self._after_alert = False
         return self._screens[name]
 
     def fallback(self):
         """Aurora, to stand in when no other screen can be shown."""
         self._standing_in = True
+        self._after_alert = False
         return self._screens["aurora"]
 
     def _next_in_loop(self, store, now):
@@ -99,7 +106,15 @@ class Rotation:
         return None
 
     def press_up(self, now):
-        """Move on: the next call of next() gives the following screen."""
+        """Move on: the next call of next() gives the following screen.
+
+        An alert that is up is silenced until local midnight.
+        """
+        if self._alert:
+            name, subjects = self._alert
+            for subject in subjects:
+                self._silenced[name, subject] = timeutil.local(now)[:3]
+            self._alert = None
         self.aurora_on = False
         self._resume = None
 
@@ -108,10 +123,39 @@ class Rotation:
         if self._standing_in:
             return  # it is up already, and must not stay on once others can show
         self.aurora_on = not self.aurora_on
+        if self._alert:
+            self._alert = None
+            self._current = None  # so that Aurora off moves on
         self._resume = None if self.aurora_on else self._current
 
     def alert(self, store, now):
-        """The alert to show instead of the next screen; none exist yet."""
+        """The alert to show instead of the next screen, or None.
+
+        At least one screen comes between two alerts, and none takes the place
+        of the screen that Aurora is about to give back.
+        """
+        if self.aurora_on or self._after_alert or self._resume is not None:
+            return None
+        today = timeutil.local(now)[:3]
+        month = today[1]
+        for name in self._config.ALERT_SCREENS:
+            screen = self._screens.get(name)
+            last = self._alerted.get(name)
+            if (screen is None or not self._in_season(name, month)
+                    or (last is not None
+                        and now - last < self._config.ALERT_EVERY_SECONDS)):
+                continue
+            subjects = [subject for subject in screen.subjects(store, now)
+                        if self._silenced.get((name, subject)) != today]
+            if subjects:
+                choose = getattr(screen, "choose", None)
+                if choose:
+                    choose(subjects[0])
+                self._alert = (name, subjects)
+                self._alerted[name] = now
+                self._after_alert = True
+                self._standing_in = False
+                return screen
         return None
 
     def wanted(self, now):

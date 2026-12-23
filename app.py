@@ -196,7 +196,7 @@ class App:
     def _show_next(self, now):
         """Put up the next screen that works, or Aurora if none does."""
         screen = None
-        if now is not None and not self.rotation.aurora_on:
+        if now is not None:
             screen = self.rotation.alert(self.store, now)
         failed = set()
         for _ in range(len(config.EVERY_LOOP) + len(config.TAKE_TURNS)):
@@ -211,6 +211,10 @@ class App:
             screen = None
         self._put_up(self.rotation.fallback(), now)
 
+    def _turn_ms(self):
+        """How long the screen on the panel stays; alerts stay longer."""
+        return getattr(self.screen, "SECONDS", config.SCREEN_SECONDS) * 1000
+
     def change(self, by_button=False):
         """Put up the next screen, then download behind it if something is due.
 
@@ -218,7 +222,7 @@ class App:
         """
         ms = self.device.ms()
         if (self.screen is not None
-                and ms - self._changed_at >= config.SCREEN_SECONDS * 1000):
+                and ms - self._changed_at >= self._turn_ms()):
             self._strikes.pop(self.screen.NAME, None)  # it had a good turn
         self._changed_at = ms
         now = self.now()
@@ -276,7 +280,7 @@ class App:
         ms = self.device.ms()
         if (self.screen is None
                 or (not self.rotation.aurora_on
-                    and ms - self._changed_at >= config.SCREEN_SECONDS * 1000)):
+                    and ms - self._changed_at >= self._turn_ms())):
             self.change()
             return
         # Wrapped while still an integer, to keep the fraction exact.

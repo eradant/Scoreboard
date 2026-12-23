@@ -59,7 +59,7 @@ stage "${CODE[@]}" \
     --include='/config.py' --include='/store.py' --include='/timeutil.py' \
     --include='/gfx.py' --include='/font.py' --include='/rotation.py' \
     --include='/hardware.py' --include='/net.py' --include='/scoring.py' \
-    --include='/snow.py' --include='/sky.py' \
+    --include='/snow.py' --include='/sky.py' --include='/banner.py' \
     --include='/app.py' \
     --include='/tables.py' --include='/rivers.py' \
     --include='/sources/' --include='/sources/*.py' \

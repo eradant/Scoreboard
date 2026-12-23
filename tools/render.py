@@ -4,6 +4,7 @@
     tools/render.py <screen> [seconds]
 
 With seconds, tick() is also called for that moment of the screen's motion.
+The alert screens are drawn with data that sets them off.
 """
 
 import importlib
@@ -48,12 +49,15 @@ def png(bitmap, palette):
             + _chunk(b"IDAT", zlib.compress(bytes(raw))) + _chunk(b"IEND", b""))
 
 
-def render(name, seconds=None):
+def render(name, seconds=None, store=None):
     """Draw screens.<name> and return the path of its PNG."""
     screen = importlib.import_module("screens." + name)
     surface = gfx.Surface(fakes.Bitmap(gfx.WIDTH, gfx.HEIGHT, 256),
                           fakes.Palette(256))
-    store = fakes.fixture_store()
+    if store is None:
+        # Only an alert screen has subjects; the fixtures are too calm for one.
+        alert = hasattr(screen, "subjects")
+        store = fakes.alerting() if alert else fakes.fixture_store()
     screen.draw(surface, store, fakes.NOW)
     if seconds is not None:
         screen.tick(surface, store, fakes.NOW, seconds)

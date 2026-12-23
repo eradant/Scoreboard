@@ -136,7 +136,7 @@ class ButtonTests(unittest.TestCase):
         r.press_down(DEC)
         self.assertTrue(r.aurora_on)
 
-    def test_no_alerts_yet(self):
+    def test_no_alerts_without_alert_screens(self):
         self.assertIsNone(rotation().alert(store(DEC), DEC))
 
 

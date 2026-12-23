@@ -48,6 +48,9 @@ SNOW_SCREENS = ("snow_report", "mountains", "ride_saturday", "freezing_level",
 FIRE_MONTHS = (6, 7, 8, 9, 10)
 FIRE_SCREENS = ("wildfire",)
 FIRE_EVERY_LOOP = ("smoke",)  # in fire months, shown every loop
+# Screens that only interrupt, in the order they take turns.
+ALERT_SCREENS = ("smoke_alert", "river_alert", "powder_alert")
+SNOW_ALERTS = ("powder_alert",)  # the snow months only
 # Outside the snow months these take over the snow screens' every-loop places.
 OFF_SEASON_SWAP = {"snow_report": "river_outlook", "mountains": "best_time"}
 
@@ -62,6 +65,7 @@ POWDER_INCHES = 10  # or more in 24 hours, at any mountain
 SMOKE_AQI = 100  # above this
 RIVER_RISE_FACTOR = 2  # forecast at least this many times the current flow
 RIVER_RISE_SECONDS = 48 * 3600
+RIVER_RISE_MIN_CFS = 3000  # a doubling to less than this is not worth telling
 RIVER_ACTION_FT = 18  # or forecast to reach this stage at Grants Pass
 
 # Downloads pause the panel (median 2.25 s on the board), so they wait for a

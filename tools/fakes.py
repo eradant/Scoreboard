@@ -76,3 +76,12 @@ def fixture_store(now=NOW):
             doc = json.load(f)
         store.put(source.NAME, source.parse(doc, store.settings), now)
     return store
+
+
+def alerting(now=NOW):
+    """fixture_store() with what sets off all three alerts."""
+    store = fixture_store(now)
+    store.put("recent_snow", {"meadows": 12.0}, now)
+    store.put("air", {"aqi": 152}, now)
+    store.put("river_forecast", [(now + 3600, 19.2, 41000)], now)
+    return store
