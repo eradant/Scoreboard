@@ -13,7 +13,10 @@ import timeutil
 NAME = "river_now"
 NEEDS = ("river",)
 
-_FLECKS = 40
+# Where each fleck starts down the river, its own speed, and its place across.
+_FLECKS = [(gfx.noise(i), 0.077 + gfx.noise(i + 70) * 0.066,
+            gfx.noise(i + 40)) for i in range(36)]
+_WORDS_END = 44  # row below the last words, where flecks need no check
 _GLINTS = [gfx.eye(rgb) for rgb in (0xA9CFE6, 0xD4EEFF, 0xFFFFFF)]
 
 _dots = gfx.Dots()
@@ -63,13 +66,15 @@ def draw(s, store, now):
 def tick(s, store, now, t):
     """Flecks of light coming down with the water."""
     points = []
-    for i in range(_FLECKS):
-        k = (gfx.noise(i) + t * 0.11 * _speed * (0.7 + gfx.noise(i + 70) * 0.6)) % 1
+    for start, speed, across in _FLECKS:
+        k = (start + t * speed * _speed) % 1
         k *= math.sqrt(k)
         y = 34 + int(k * 30)
         left, right = _bank(k, -1) + 2, _bank(k, 1) - 2
-        x = int(left + (right - left) * gfx.noise(i + 40))
-        for at in range(x, min(x + 1 + int(k * 5), int(right), gfx.WIDTH)):
-            if at >= 0 and not _words.covers(at, y):
-                points.append((at, y, _GLINTS[int(k * 3)]))
+        x = int(left + (right - left) * across)
+        rgb = _GLINTS[int(k * 3)]
+        for at in range(max(x, 0),
+                        min(x + 1 + int(k * 5), int(right), gfx.WIDTH)):
+            if y >= _WORDS_END or not _words.covers(at, y):
+                points.append((at, y, rgb))
     _dots.move(s, points)
