@@ -1,5 +1,7 @@
 """Drawing surface for the 128 x 64 panel, 3 bits per color channel.
 
+Dimmed then turns the colors down, in the finer steps the panel has.
+
 Coordinates may be floats and may lie off the panel. Colors are 0xRRGGBB.
 """
 
@@ -122,6 +124,27 @@ def stars(surface, count, words):
 def _levels(key):
     """(red, green, blue), each 0-7, of a 9-bit color key."""
     return key >> 6, key >> 3 & 7, key & 7
+
+
+class Dimmed:
+    """A palette whose colors are turned down on their way to the panel.
+
+    The panel shows 32 levels a channel. No color goes out altogether, and the
+    eight levels screens draw in stay apart down to a brightness of 0.25.
+    """
+
+    def __init__(self, palette, brightness):
+        self._palette = palette
+        # A table, as Aurora sets 240 colors a frame.
+        self._shown = bytes([0] + [
+            min(31, max(1, int(v * brightness * 31 / 255 + 0.5))) << 3
+            for v in range(1, 256)])
+
+    def __setitem__(self, slot, rgb):
+        shown = self._shown
+        self._palette[slot] = (shown[rgb >> 16] << 16
+                               | shown[rgb >> 8 & 255] << 8
+                               | shown[rgb & 255])
 
 
 class Surface:

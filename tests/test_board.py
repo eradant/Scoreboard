@@ -72,7 +72,7 @@ class Board:
         def rgbmatrix(*, width, height, bit_depth, rgb_pins, addr_pins,
                       clock_pin, latch_pin, output_enable_pin, tile,
                       serpentine, doublebuffer):
-            assert (width, height, bit_depth, tile) == (128, 64, 3, 2)
+            assert (width, height, bit_depth, tile) == (128, 64, 5, 2)
             assert serpentine and not doublebuffer
             return object()
 

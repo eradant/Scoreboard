@@ -11,6 +11,7 @@ import microcontroller
 import neopixel
 import rgbmatrix
 
+import config
 import gfx
 
 _LIGHTS = {"off": (0, 0, 0), "fetch": (0, 0, 255), "error": (255, 0, 0)}
@@ -23,7 +24,7 @@ class Device:
     def __init__(self):
         displayio.release_displays()
         matrix = rgbmatrix.RGBMatrix(
-            width=128, height=64, bit_depth=3,
+            width=128, height=64, bit_depth=5,
             rgb_pins=[
                 board.MTX_R1, board.MTX_G1, board.MTX_B1,
                 board.MTX_R2, board.MTX_G2, board.MTX_B2,
@@ -42,10 +43,11 @@ class Device:
         # Only finished pictures are shown, by show().
         self._display.auto_refresh = False
         self.bitmap = displayio.Bitmap(gfx.WIDTH, gfx.HEIGHT, 256)
-        self.palette = displayio.Palette(256)
+        palette = displayio.Palette(256)
+        self.palette = gfx.Dimmed(palette, config.BRIGHTNESS)
         group = displayio.Group()
         group.append(displayio.TileGrid(self.bitmap,
-                                        pixel_shader=self.palette))
+                                        pixel_shader=palette))
         self._display.root_group = group
         # The queue keeps presses made while a download freezes the board.
         self._keys = keypad.Keys((board.BUTTON_UP, board.BUTTON_DOWN),

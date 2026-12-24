@@ -8,6 +8,7 @@ sys.path.append(ROOT)
 sys.path.append(os.path.join(ROOT, "tools"))
 
 import font
+import config
 import gfx
 import render
 from fakes import FIXTURES, NOW, Bitmap, Palette, fixture_store
@@ -421,6 +422,47 @@ class MacToolTests(unittest.TestCase):
         self.assertEqual(rgb(8, 0), (0, 0, 0))  # between the dots
         self.assertEqual(rgb(12, 4), (255, 20, 20))
         self.assertEqual(rgb(4, 4), (20, 20, 20))  # unlit, as in the mockup
+
+
+class DimmedTests(unittest.TestCase):
+    """gfx.Dimmed turns every color down on its way to the panel."""
+
+    LEVELS = [(v * 255 + 3) // 7 for v in range(8)]  # what a screen can ask for
+
+    def shown(self, rgb, brightness):
+        palette = Palette(256)
+        gfx.Dimmed(palette, brightness)[3] = rgb
+        return palette[3]
+
+    def test_scales_each_channel_in_the_steps_the_panel_has(self):
+        self.assertEqual(self.shown(0xFFFFFF, 0.5), 0x808080)
+        self.assertEqual(self.shown(0xFF0000, 0.25), 0x400000)
+        for rgb in (0xFFFFFF, 0x6DDBFF, 0x242424):
+            for part in self.shown(rgb, 0.4).to_bytes(3, "big"):
+                self.assertEqual(part % 8, 0)
+
+    def test_full_brightness_keeps_the_brightest_white(self):
+        self.assertEqual(self.shown(0xFFFFFF, 1), 0xF8F8F8)
+
+    def test_black_stays_black_and_nothing_else_goes_out(self):
+        for brightness in (0.01, 0.1, 0.5, 1):
+            self.assertEqual(self.shown(0, brightness), 0)
+            for level in self.LEVELS[1:]:
+                self.assertGreater(self.shown(level, brightness), 0)
+
+    def test_all_eight_levels_stay_apart_down_to_a_quarter(self):
+        for percent in range(25, 101):
+            shown = [self.shown(v, percent / 100) for v in self.LEVELS]
+            self.assertEqual(sorted(set(shown)), shown, percent)
+
+    def test_the_setting_is_a_usable_brightness(self):
+        self.assertTrue(0.25 <= config.BRIGHTNESS <= 1)
+
+    def test_a_surface_draws_through_it(self):
+        palette = Palette(256)
+        s = gfx.Surface(Bitmap(128, 64, 256), gfx.Dimmed(palette, 0.5))
+        s.px(0, 0, gfx.WHITE)
+        self.assertEqual(palette[s.bitmap[0, 0]], 0x808080)
 
 
 if __name__ == "__main__":

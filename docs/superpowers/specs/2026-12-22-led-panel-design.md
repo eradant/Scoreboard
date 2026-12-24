@@ -17,7 +17,7 @@ The panel moves off sports scores and becomes a glanceable display for weather, 
 
 ## Hardware
 
-Adafruit MatrixPortal S3, CircuitPython 9.1.1, 128 x 64 LEDs (four 64 x 32 tiles), 3-bit color, two buttons. The existing display setup in `code.py` stays as it is.
+Adafruit MatrixPortal S3, CircuitPython 9.1.1, 128 x 64 LEDs (four 64 x 32 tiles), 3-bit color drawn through a 5-bit display so that it can be dimmed, two buttons. The existing display setup in `code.py` stays as it is.
 
 ## Approaches
 

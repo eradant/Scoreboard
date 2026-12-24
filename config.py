@@ -35,6 +35,10 @@ MAX_STAGE_FT = 200
 
 FIRE_RADIUS_MILES = 75
 
+# How bright the panel is, from 0.25 to 1. Half the light looks about three
+# quarters as bright.
+BRIGHTNESS = 0.4
+
 # Screens, by module name.
 SCREEN_SECONDS = 10
 EVERY_LOOP = ("right_now", "snow_report", "mountains", "river_now", "clock")

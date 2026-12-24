@@ -146,6 +146,9 @@ place of the panel; deploy again to put the panel back.
 
 Most of it is in `config.py`. Deploy after editing.
 
+**Brightness:** `BRIGHTNESS`, from 0.25 to 1. Below 0.25, dark colors start to
+blend together.
+
 **Thresholds:** `POWDER_INCHES`, `SMOKE_AQI`, `RIVER_ACTION_FT`,
 `RIVER_STAGE_SECONDS`, `RIVER_RISE_FACTOR`, `RIVER_RISE_SECONDS`,
 `RIVER_RISE_MIN_CFS`, `FIRE_RADIUS_MILES`, and how long and how often alerts
