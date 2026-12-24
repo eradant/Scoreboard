@@ -33,6 +33,8 @@ _DOTS = [(i - 7, j - 13, _CLOTHES[letter], letter == "b")
 _FLECKS = [(gfx.noise(i), 12 + gfx.noise(i + 50) * 20,
             3 + gfx.noise(i + 9) * 11) for i in range(30)]
 
+_CLEAR = 36  # no words from this row down, so no need to look for them
+
 _dots = gfx.Dots()
 _words = gfx.Words(edge=True)
 
@@ -100,4 +102,4 @@ def tick(s, store, now, t):
             points.append((x + i + (lean if j < -5 else 0), y + j, rgb))
     _dots.move(s, [(int(px), int(py), rgb) for px, py, rgb in points
                    if 0 <= px < gfx.WIDTH and 0 <= py < gfx.HEIGHT
-                   and not _words.covers(int(px), int(py))])
+                   and (py >= _CLEAR or not _words.covers(int(px), int(py)))])
