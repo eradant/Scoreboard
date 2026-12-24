@@ -1,0 +1,39 @@
+diff -ru a/src/arch/esp32-s3.h b/src/arch/esp32-s3.h
+--- a/src/arch/esp32-s3.h	2026-12-24 12:16:22
++++ b/src/arch/esp32-s3.h	2026-12-24 12:16:22
+@@ -82,8 +82,20 @@
+ // slightly different length of time, but duty cycle scales with this so it's
+ // perceptually consistent; don't see bright or dark rows.
+ 
++// The DMA transfer must be over before the next row handler latches it: a
++// late one shows up as short bright dashes. Normally it is long over, so this
++// costs nothing. It gives up after a while rather than hang in an interrupt.
++#define _PM_waitForTransfer()                                                  \
++  do {                                                                         \
++    if (LCD_CAM.lcd_user.lcd_start) {                                          \
++      for (int i = 0; i < 1000 && LCD_CAM.lcd_user.lcd_start; i++) {           \
++      }                                                                        \
++      esp_rom_delay_us(1);                                                     \
++    }                                                                          \
++  } while (0)
++
+ #define _PM_minMinPeriod                                                       \
+-  (200 + (uint32_t)core->chainBits * 40 * LCD_CLK_PRESCALE / 160)
++  (400 + (uint32_t)core->chainBits * 40 * LCD_CLK_PRESCALE / 160)
+ 
+ #if (ESP_IDF_VERSION_MAJOR == 5)
+ #include <esp_private/periph_ctrl.h>
+diff -ru a/src/core.c b/src/core.c
+--- a/src/core.c	2026-12-24 12:16:22
++++ b/src/core.c	2026-12-24 12:16:22
+@@ -498,6 +498,10 @@
+ // Any functions called by this function should also be IRAM_ATTR'd.
+ IRAM_ATTR void _PM_row_handler(Protomatter_core *core) {
+ 
++#if defined(_PM_waitForTransfer)
++  _PM_waitForTransfer();
++#endif
++
+   _PM_setReg(core->oe); // Disable LED output
+ 
+   // ESP32 requires this next line, but not wanting to put arch-specific

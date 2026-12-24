@@ -177,6 +177,16 @@ The snow screens draw their numbers on painted backdrops, kept in `art/`. To mak
 those again after changing `docs/mockups/graphics/art.js` or `BRIGHTNESS`, run
 `node tools/make_art.mjs` (it needs Node, but no packages), then deploy.
 
+## Firmware
+
+The board runs CircuitPython 9.1.1 with one fix, `firmware/protomatter-row-timing.patch`.
+At `bit_depth=5` the standard version leaves the LED driver almost no time to
+spare on each row, and a late one shows as short white dashes. A standard
+CircuitPython update brings those back. To build it: in Adafruit's circuitpython
+repository at tag 9.1.1, apply the patch in `lib/protomatter`, then follow
+Adafruit's guide for `ports/espressif` with `BOARD=adafruit_matrixportal_s3`. On a
+recent Mac, use ninja 1.11 and build `mpy-cross` with `CFLAGS_EXTRA=-Wno-error`.
+
 ## Adding a screen
 
 1. Make `screens/<name>.py` with `NAME` (the same as the file), `NEEDS` (the
