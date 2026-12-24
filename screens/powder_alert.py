@@ -25,7 +25,13 @@ _CLOTHES = {letter: gfx.eye(rgb) for letter, rgb in (
     ("h", 0x18C2A0), ("g", 0xFFE27A), ("j", 0xFF8A1E), ("J", 0xB8500C),
     ("a", 0x20263C), ("p", 0x2B3A78), ("P", 0x182250), ("b", 0xFF3F8F))}
 _SPRAY = [gfx.eye(rgb) for rgb in (0xFFFFFF, 0xDDE9FF, 0xAFC8F2, 0x86A8E0)]
-_FLECKS = 40
+# Worked out once, to keep up with the frames: (column, row, color, is board)
+# of each dot of the rider, and (start, reach, height) of each fleck of snow.
+_DOTS = [(i - 7, j - 13, _CLOTHES[letter], letter == "b")
+         for j, row in enumerate(_RIDER) for i, letter in enumerate(row)
+         if letter != "."]
+_FLECKS = [(gfx.noise(i), 12 + gfx.noise(i + 50) * 20,
+            3 + gfx.noise(i + 9) * 11) for i in range(30)]
 
 _dots = gfx.Dots()
 _words = gfx.Words(edge=True)
@@ -81,18 +87,17 @@ def tick(s, store, now, t):
     turn = math.sin(u * 14)
     y = _slope(x) - 1 + turn * 0.8
     points = []
-    for i in range(_FLECKS):
-        age = (gfx.noise(i) + t * 1.7) % 1
-        points.append((x + 6 + age * (12 + gfx.noise(i + 50) * 20),
-                       y - math.sin(age * 2.6) * (3 + gfx.noise(i + 9) * 11)
-                       + age * 3, _SPRAY[int(age * 4)]))
+    for start, reach, height in _FLECKS:
+        age = (start + t * 1.7) % 1
+        points.append((x + 6 + age * reach,
+                       y - math.sin(age * 2.6) * height + age * 3,
+                       _SPRAY[int(age * 4)]))
     lean = round(turn)
-    for j, row in enumerate(_RIDER):
-        for i, letter in enumerate(row):
-            if letter != ".":
-                tilt = (i - 7) * 0.13 * lean if letter == "b" else 0
-                points.append((x + i - 7 + (lean if j < 8 else 0),
-                               y - 13 + j + tilt, _CLOTHES[letter]))
+    for i, j, rgb, board in _DOTS:
+        if board:
+            points.append((x + i, y + j + i * 0.13 * lean, rgb))
+        else:
+            points.append((x + i + (lean if j < -5 else 0), y + j, rgb))
     _dots.move(s, [(int(px), int(py), rgb) for px, py, rgb in points
                    if 0 <= px < gfx.WIDTH and 0 <= py < gfx.HEIGHT
                    and not _words.covers(int(px), int(py))])
