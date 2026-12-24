@@ -23,7 +23,7 @@ from screens import (aurora, best_time, clock, down_the_rogue, five_day,
                      river_now, river_outlook, sky_event, smoke, smoke_alert,
                      snow_report, snowpack, sun_moon, wildfire)
 from test_app import Rig
-from test_screens import drawn, lit, overlaps, strings
+from test_screens import bright_beside_text, drawn, lit, overlaps, strings
 from test_sky import bright_around_text
 
 DEC = timeutil.parse_iso("2026-12-22T20:00")  # 12 noon Pacific
@@ -47,7 +47,8 @@ def store(now=DEC, aqi=42, snow=None, cfs=1500, ft=2.0, forecast=()):
     s = fixture_store(now)
     inches = dict.fromkeys(config.MOUNTAIN_KEYS, 0.0)
     inches.update(snow or {})
-    s.put("recent_snow", inches, now)
+    s.put("recent_snow", {key: (amount, None)
+                          for key, amount in inches.items()}, now)
     s.put("air", {"aqi": aqi}, now)
     river = s.get("river")
     river[config.GRANTS_PASS].update(cfs=cfs, ft=ft, at=now)
@@ -60,7 +61,7 @@ def store(now=DEC, aqi=42, snow=None, cfs=1500, ft=2.0, forecast=()):
 
 def loud(now=DEC):
     """All three alerts' conditions."""
-    return store(now, aqi=152, snow={"meadows": 12.0}, ft=19.2)
+    return store(now, aqi=152, snow={"diamond": 12.0}, ft=19.2)
 
 
 def refresh(s, now):
@@ -103,18 +104,18 @@ def names(shown):
 class ThresholdTests(unittest.TestCase):
     def test_powder_never_draws_a_mountain_left_below_the_threshold(self):
         powder_alert.choose("ashland")
-        s = store(snow={"ashland": 3.0, "meadows": 12.0})
-        self.assertIn("HOOD MEADOWS", strings(drawn(powder_alert, s, DEC)))
+        s = store(snow={"ashland": 3.0, "diamond": 12.0})
+        self.assertIn("DIAMOND LAKE", strings(drawn(powder_alert, s, DEC)))
 
     def test_powder_from_ten_inches(self):
         self.assertFalse(powder_alert.subjects(
-            store(snow={"meadows": 9.9}), DEC))
+            store(snow={"diamond": 9.9}), DEC))
         for amount in (10.0, 9.99999):  # a sum in the board's precision
             self.assertEqual(powder_alert.subjects(
-                store(snow={"meadows": amount}), DEC), ("meadows",), amount)
+                store(snow={"diamond": amount}), DEC), ("diamond",), amount)
 
     def test_powder_lists_the_most_snow_first(self):
-        s = store(snow={"ashland": 11.0, "bachelor": 14.0, "meadows": 9.0})
+        s = store(snow={"ashland": 11.0, "bachelor": 14.0, "diamond": 9.0})
         self.assertEqual(powder_alert.subjects(s, DEC),
                          ("bachelor", "ashland"))
 
@@ -220,7 +221,7 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), "error: KeyError on smoke_alert\n")
 
     def test_powder_only_in_the_snow_months(self):
-        s = store(AUG, snow={"meadows": 40.0})
+        s = store(AUG, snow={"diamond": 40.0})
         self.assertIsNone(rotation().alert(s, AUG))
 
     def test_up_silences_that_alert_until_local_midnight(self):
@@ -239,12 +240,12 @@ class TurnTests(unittest.TestCase):
 
     def test_up_on_powder_leaves_only_a_new_mountain_to_show(self):
         r = rotation()
-        both = store(snow={"meadows": 14.0, "bachelor": 12.0})
+        both = store(snow={"diamond": 14.0, "bachelor": 12.0})
         self.assertIs(turn(r, both, DEC), powder_alert)
         r.press_up(DEC)
         turn(r, both, DEC + 1)
         self.assertIsNone(r.alert(both, DEC + HOUR))
-        third = store(DEC + HOUR, snow={"meadows": 20.0, "bachelor": 12.0,
+        third = store(DEC + HOUR, snow={"diamond": 20.0, "bachelor": 12.0,
                                         "ashland": 10.0})
         self.assertIs(r.alert(third, DEC + HOUR), powder_alert)
         self.assertIn("MT ASHLAND",
@@ -373,7 +374,7 @@ class AppTests(unittest.TestCase):
             self.assertNotEqual(rig.screen, "smoke_alert")
 
 
-EXTREMES = dict(aqi=500, snow={"meadows": 99.0, "bachelor": 99.0},
+EXTREMES = dict(aqi=500, snow={"diamond": 99.0, "bachelor": 99.0},
                 forecast=[(24, 30.0, 100000)])
 
 
@@ -383,7 +384,7 @@ class LookTests(unittest.TestCase):
         yield smoke_alert, loud()
         yield smoke_alert, store(**EXTREMES)
         yield powder_alert, loud()
-        yield powder_alert, store(snow={"meadows": 99.0})
+        yield powder_alert, store(snow={"diamond": 99.0})
         yield powder_alert, store(snow={"bachelor": 99.0})
         yield river_alert, loud()
         yield river_alert, store(ft=30.0)
@@ -395,8 +396,8 @@ class LookTests(unittest.TestCase):
         self.assertEqual(said, [
             ["SMOKE", "UNHEALTHY", "152", "AQI"],
             ["SMOKE", "HAZARDOUS", "500", "AQI"],
-            ["POWDER DAY", "HOOD MEADOWS", '12"'],
-            ["POWDER DAY", "HOOD MEADOWS", '99"'],
+            ["POWDER DAY", "DIAMOND LAKE", '12"'],
+            ["POWDER DAY", "DIAMOND LAKE", '99"'],
             ["POWDER DAY", "MT BACHELOR", '99"'],
             ["HIGH WATER", "ROGUE AT GRANTS PASS", "19.2", "FT"],
             ["HIGH WATER", "ROGUE AT GRANTS PASS", "30.0", "FT"],
@@ -413,12 +414,15 @@ class LookTests(unittest.TestCase):
     def test_text_is_on_black_inside_the_bars_and_apart(self):
         for screen, s in self.pictures():
             picture = drawn(screen, s, seconds=0.4)
-            self.assertEqual(bright_around_text(picture), [], screen.NAME)
+            if screen is powder_alert:
+                self.assertEqual(bright_beside_text(picture), [])
+            else:
+                self.assertEqual(bright_around_text(picture), [], screen.NAME)
             boxes = list(picture.boxes.values())
             for i, box in enumerate(boxes):
                 self.assertGreaterEqual(box[1], 0, box)
                 self.assertLessEqual(box[3], 128, box)
-                self.assertGreater(box[2], 3, box)  # clear of the bars
+                self.assertGreaterEqual(box[2], 3, box)  # clear of the bars
                 self.assertLess(box[4], 61, box)
                 for other in boxes[i + 1:]:
                     self.assertFalse(overlaps(box, other), (box, other))
@@ -441,8 +445,23 @@ class LookTests(unittest.TestCase):
             screen.tick(wandered, s, DEC, 2.34)
             self.assertEqual(lit(wandered), lit(straight))
 
+    def test_the_rider_crosses_and_comes_round_again(self):
+        s = store(snow={"shasta": 12.0})
+        picture = drawn(powder_alert, s)
+        orange = powder_alert._CLOTHES["j"] & 0xFFFFFF
+
+        def rider(seconds):
+            powder_alert.tick(picture, s, DEC, seconds)
+            return [x for (x, y), color in lit(picture).items()
+                    if color == orange]
+
+        self.assertGreater(min(rider(1.5)), max(rider(3.5)))
+        self.assertEqual(rider(1.5), rider(6.5))
+
     def test_no_bright_fill(self):
         for screen, s in self.pictures():
+            if screen is powder_alert:
+                continue  # a picture, with an edge to its text
             picture = drawn(screen, s)
             middle = [at for at in lit(picture) if 3 <= at[1] < 61]
             self.assertLess(len(middle), 128 * 58 // 4, screen.NAME)

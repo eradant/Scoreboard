@@ -24,9 +24,10 @@ turn.
 | Night sky | Next space station pass and the planets that are up | All year |
 | Next sky event | Days to the next meteor shower or eclipse | All year |
 | Snow report | One mountain at a time: new snow, five days ahead, depth | November to April |
+| Diamond Lake snowfall | Snow in 24 hours and 3 days, the next five days, depth and whether it is settling | November to April |
 | Mountain comparison | New snow and five-day totals for four mountains | November to April |
 | Five-day forecast | One mountain at a time: highs, lows, snow | All year |
-| Where to ride Saturday | The four mountains ranked, drive time counted | November to April |
+| Where to ride Saturday | The three mountains with lifts ranked, drive time counted | November to April |
 | Rain or snow line | Freezing level against each mountain | November to April |
 | Season snowpack | Water in the snow compared with normal | November to April |
 | Wildfire watch | Fires within 75 miles, and the two nearest | June to October |
@@ -158,15 +159,23 @@ show, `ALERT_SECONDS` and `ALERT_EVERY_SECONDS`.
 each season, `EVERY_LOOP`, `TAKE_TURNS`, `TURNS_PER_LOOP` and `SCREEN_SECONDS`.
 
 **Mountains:** `MOUNTAINS` holds each one's names, location, forecast elevation,
-base and top, drive time and SNOTEL station; `MOUNTAIN_KEYS` sets the order.
+base and top, drive time and SNOTEL station; `MOUNTAIN_KEYS` sets the order. `RIDE_KEYS` are the
+ones with lifts, which compete for Saturday.
 The screens are laid out for exactly four. A change of drive time or elevation
 needs nothing else. Swapping in a different mountain also means changing:
 
-- its skyline, `_SKYLINES` in `screens/snow_report.py`
-- its four-letter label, `_LABELS` in `screens/freezing_level.py`
+- its portrait: `PEAKS`, `SKY` and `TINT` in `docs/mockups/graphics/art.js`, and its
+  key in `tools/make_art.mjs`
+- its label and painted summit, `_PLACES` in `screens/freezing_level.py`
 - the three snowpack stations, `_STATIONS` in `screens/snowpack.py`
 - `sources/shasta.py`, which is read for a mountain whose `snotel` is `None`
 - the tests and saved replies that name the old mountains
+
+## Artwork
+
+The snow screens draw their numbers on painted backdrops, kept in `art/`. To make
+those again after changing `docs/mockups/graphics/art.js` or `BRIGHTNESS`, run
+`node tools/make_art.mjs` (it needs Node, but no packages), then deploy.
 
 ## Adding a screen
 

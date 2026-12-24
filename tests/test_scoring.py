@@ -40,7 +40,7 @@ def store_with(inches, feet=1000):
     return store
 
 
-EXAMPLE = dict(ashland=5, shasta=8, bachelor=10, meadows=14)
+EXAMPLE = dict(ashland=5, shasta=8, bachelor=10, diamond=14)
 
 
 class RideTests(unittest.TestCase):
@@ -61,8 +61,12 @@ class RankTests(unittest.TestCase):
 
     def test_best_first_and_ties_keep_config_order(self):
         ranked = scoring.rank(store_with(EXAMPLE), TUESDAY)
-        self.assertEqual(ranked, [("shasta", 8, 4.5), ("meadows", 14, 4),
-                                  ("ashland", 5, 3), ("bachelor", 10, 3)])
+        self.assertEqual(ranked, [("shasta", 8, 4.5), ("ashland", 5, 3),
+                                  ("bachelor", 10, 3)])
+
+    def test_a_place_without_lifts_is_not_ranked(self):
+        self.assertNotIn("diamond", self.ranked(
+            store_with(dict(EXAMPLE, diamond=99))))
 
     def test_only_thursday_and_friday_count(self):
         store = fixture_store()
@@ -91,8 +95,8 @@ class RankTests(unittest.TestCase):
         del data["ashland"]
         ranked = scoring.rank(store, TUESDAY)
         self.assertEqual([key for key, _, _ in ranked],
-                         ["meadows", "bachelor", "ashland", "shasta"])
-        self.assertEqual(ranked[2:], [("ashland", None, None),
+                         ["bachelor", "ashland", "shasta"])
+        self.assertEqual(ranked[1:], [("ashland", None, None),
                                       ("shasta", None, None)])
 
     def test_saturday_noon_rain_costs_five_points(self):
@@ -134,9 +138,11 @@ class SharedTests(unittest.TestCase):
     def test_recent_snow_is_none_when_missing_or_old(self):
         store = fixture_store()
         self.assertAlmostEqual(
-            snow.recent_snow(store, "meadows", TUESDAY), 3.692)
-        del store.get("recent_snow")["meadows"]
-        self.assertIsNone(snow.recent_snow(store, "meadows", TUESDAY))
+            snow.recent_snow(store, "diamond", TUESDAY), 3.692)
+        self.assertGreater(snow.three_days(store, "diamond", TUESDAY), 3.692)
+        del store.get("recent_snow")["diamond"]
+        self.assertIsNone(snow.recent_snow(store, "diamond", TUESDAY))
+        self.assertIsNone(snow.three_days(store, "diamond", TUESDAY))
         self.assertIsNone(
             snow.recent_snow(store, "bachelor", TUESDAY + 13 * 3600))
 
@@ -147,7 +153,7 @@ class SharedTests(unittest.TestCase):
         for _ in range(4):
             key = snow.next_mountain(key, store)
             seen.append(key)
-        self.assertEqual(seen, ["ashland", "bachelor", "meadows", "ashland"])
+        self.assertEqual(seen, ["ashland", "bachelor", "diamond", "ashland"])
         store.put("mountains", {}, TUESDAY)
         self.assertEqual(snow.next_mountain(None, store), "ashland")
 

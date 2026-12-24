@@ -4,7 +4,9 @@ CircuitPython dicts do not keep their order, so anything ordered is a tuple.
 """
 
 # Mountains, in the order the forecast requests list them.
-MOUNTAIN_KEYS = ("ashland", "shasta", "bachelor", "meadows")
+MOUNTAIN_KEYS = ("ashland", "shasta", "bachelor", "diamond")
+# The ones with lifts, which compete for Saturday.
+RIDE_KEYS = ("ashland", "shasta", "bachelor")
 # "elevation" is the forecast height in meters; "snotel" is the snow station.
 MOUNTAINS = {
     "ashland": {"name": "MT ASHLAND", "short": "ASHLAND",
@@ -19,10 +21,12 @@ MOUNTAINS = {
                  "lat": 43.99, "lon": -121.68, "elevation": 2300,
                  "base_ft": 5700, "top_ft": 9065, "drive_h": 3.5,
                  "snotel": "815:OR:SNTL"},
-    "meadows": {"name": "HOOD MEADOWS", "short": "MEADOWS",
-                "lat": 45.33, "lon": -121.66, "elevation": 2000,
-                "base_ft": 4528, "top_ft": 7305, "drive_h": 5,
-                "snotel": "651:OR:SNTL"},
+    # Snowmobiles and splitboards: no lifts, so no drive to weigh. From the
+    # lake to the top of Mt Thielsen.
+    "diamond": {"name": "DIAMOND LAKE", "short": "DIAMOND",
+                "lat": 43.18, "lon": -122.14, "elevation": 1610,
+                "base_ft": 5190, "top_ft": 9184,
+                "snotel": "442:OR:SNTL"},
 }
 
 # USGS Rogue River gauges.
@@ -42,7 +46,7 @@ BRIGHTNESS = 0.4
 # Screens, by module name.
 SCREEN_SECONDS = 10
 EVERY_LOOP = ("right_now", "snow_report", "mountains", "river_now", "clock")
-TAKE_TURNS = ("five_day", "next_24", "best_time", "ride_saturday",
+TAKE_TURNS = ("five_day", "diamond_lake", "next_24", "best_time", "ride_saturday",
               "freezing_level", "river_outlook", "smoke", "sun_moon",
               "night_sky", "sky_event", "down_the_rogue", "snowpack", "road",
               "wildfire")
@@ -50,7 +54,7 @@ TURNS_PER_LOOP = 3
 
 # Seasons. Screens in neither list run all year.
 SNOW_MONTHS = (11, 12, 1, 2, 3, 4)
-SNOW_SCREENS = ("snow_report", "mountains", "ride_saturday", "freezing_level",
+SNOW_SCREENS = ("snow_report", "diamond_lake", "mountains", "ride_saturday", "freezing_level",
                 "snowpack", "road")
 FIRE_MONTHS = (6, 7, 8, 9, 10)
 FIRE_SCREENS = ("wildfire",)

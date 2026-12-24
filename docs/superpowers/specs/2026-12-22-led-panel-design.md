@@ -63,7 +63,7 @@ All free. "No key" means nothing to sign up for.
 | River right now, Down the Rogue | USGS current readings, six gauges, no key | 15 min | 6 KB |
 | River right now (past week) | USGS daily values, no key | 6 hours | 2 KB |
 | River outlook | National Weather Service forecast, no key | 60 min | 6 KB |
-| Snowpack, snow depth | SNOTEL: Big Red (Ashland), Three Creeks (Bachelor), Mt Hood; no key | 6 hours | 3 KB |
+| Snowpack, snow depth | SNOTEL: Big Red (Ashland), Three Creeks (Bachelor), Diamond Lake; no key | 6 hours | 3 KB |
 | Shasta snow depth | California CDEC, Sand Flat, no key | 6 hours | 1 KB |
 | Smoke and air | Open-Meteo air quality, no key | 30 min | <1 KB |
 | Wildfire watch | Federal incident feed, within 75 miles, no key | 30 min, summer | 1 KB+ |

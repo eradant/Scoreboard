@@ -35,7 +35,7 @@ def rank(store, now):
     dates = [timeutil.date(now, ahead - 2), timeutil.date(now, ahead - 1)]
     noon = timeutil.noon(now) + ahead * timeutil.DAY
     ranked = []
-    for place, key in enumerate(config.MOUNTAIN_KEYS):
+    for place, key in enumerate(config.RIDE_KEYS):
         mountain = config.MOUNTAINS[key]
         days = snow.forecast(store, key)
         inches = score = None

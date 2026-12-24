@@ -45,6 +45,22 @@ def snap(rgb):
     return _color(_key(rgb))
 
 
+_EXACT = 1 << 24  # marks a color that is not to be rounded to eight levels
+
+
+def eye(rgb):
+    """The color that looks on the panel as rgb looks on a computer screen.
+
+    A panel gives light in proportion to the number, a screen far less for the
+    low ones. The result keeps its exact value, for smooth shading; mix()
+    colors before this, not after.
+    """
+    light = _EXACT
+    for shift in (16, 8, 0):
+        light |= int(255 * ((rgb >> shift & 255) / 255) ** 2.2 + 0.5) << shift
+    return light
+
+
 def mix(a, b, k):
     """The color a fraction k of the way from a to b."""
     k = max(0, min(1, k))
@@ -89,9 +105,13 @@ def flakes(t, count, rgb, height=HEIGHT, speed=9):
 
 
 class Words:
-    """Text that stars and other bright things must stay out from behind."""
+    """Text that stars and other bright things must stay out from behind.
 
-    def __init__(self):
+    With edge, the text also gets a black edge, to stand on a picture.
+    """
+
+    def __init__(self, edge=False):
+        self._edge = edge
         self.clear()
 
     def clear(self):
@@ -99,6 +119,8 @@ class Words:
 
     def text(self, surface, s, x, y, rgb, size=1, align=0):
         """Surface.text, noting where it went."""
+        if self._edge:
+            surface.edge(s, x, y, size, align)
         width = surface.text(s, x, y, rgb, size, align)
         left = math.floor(x - width * align + 0.5)
         self._boxes.append((left - 1, y - 1, left + width + 1,
@@ -158,7 +180,7 @@ class Surface:
     def clear(self):
         """All black, with every other palette slot free again."""
         self._slots = {0: 0}  # color key -> palette slot
-        self._keys = [0]  # palette slot -> color key
+        self._colors = [0]  # palette slot -> color
         self._fill(0, 0, WIDTH, HEIGHT, 0)
 
     def load(self, slots):
@@ -174,25 +196,34 @@ class Surface:
                 bitmap[x, y] = slots[at]
                 at += 1
 
+    def picture(self, colors, slots):
+        """Show a picture from pictures.read()."""
+        self.clear()
+        for color in colors:
+            self.palette[len(self._colors)] = color
+            self._colors.append(color)
+        self.load(slots)
+
     def _slot(self, rgb):
-        key = _key(rgb)
+        key = rgb if rgb & _EXACT else _key(rgb)
         slot = self._slots.get(key)
         if slot is None:
-            if len(self._keys) < _SLOTS:
-                slot = len(self._keys)
-                self._keys.append(key)
-                self.palette[slot] = _color(key)
+            color = rgb & 0xFFFFFF if rgb & _EXACT else _color(key)
+            if len(self._colors) < _SLOTS:
+                slot = len(self._colors)
+                self._colors.append(color)
+                self.palette[slot] = color
             else:
-                slot = self._nearest(key)
+                slot = self._nearest(color)
             self._slots[key] = slot
         return slot
 
-    def _nearest(self, key):
-        wanted = _levels(key)
+    def _nearest(self, color):
+        wanted = tuple(color.to_bytes(3, "big"))
 
         def distance(slot):
-            return sum((a - b) * (a - b)
-                       for a, b in zip(_levels(self._keys[slot]), wanted))
+            return sum((a - b) * (a - b) for a, b in
+                       zip(self._colors[slot].to_bytes(3, "big"), wanted))
 
         return min(range(_SLOTS), key=distance)
 
@@ -255,6 +286,30 @@ class Surface:
         for ch in str(s).upper():
             total += len(font.glyph(ch, size)) + gap
         return max(total, 0)
+
+    def edge(self, s, x, y, size=1, align=0):
+        """Black for a pixel all round where text() will draw the same."""
+        s = str(s).upper()
+        left = math.floor(x - self.width(s, size) * align + 0.5) - 1
+        top = int(y) - 1
+        columns = [0, 0]
+        for ch in s:
+            columns.extend(font.glyph(ch, size))
+            columns.extend([0] * (size or 1))
+        columns.append(0)
+        rows = ((1 << max(0, HEIGHT - top)) - 1) >> max(-top, 0) << max(-top, 0)
+        bitmap = self.bitmap
+        for i in range(1, len(columns) - 1):
+            at = left + i - 1
+            if 0 <= at < WIDTH:
+                bits = columns[i - 1] | columns[i] | columns[i + 1]
+                bits = (bits | bits << 1 | bits << 2) & rows
+                y = top
+                while bits:
+                    if bits & 1:
+                        bitmap[at, y] = 0
+                    bits >>= 1
+                    y += 1
 
     def text(self, s, x, y, rgb, size=1, align=0):
         """Draw s with its top at y and return its width.

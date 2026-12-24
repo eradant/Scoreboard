@@ -12,15 +12,18 @@ sys.path.append(os.path.join(ROOT, "tests"))
 
 import config
 import gfx
+import pictures
+import snow
 import timeutil
 from fakes import NOW, fixture_store
-from test_screens import drawn, lit, overlaps, strings
+from test_screens import (bright_beside_text, drawn, lit, overlaps, strings,
+                          plain)
 
 NAMES = ("snow_report", "mountains", "five_day", "next_24",
-         "ride_saturday", "freezing_level", "snowpack")
+         "ride_saturday", "freezing_level", "snowpack", "diamond_lake")
 KEYS = config.MOUNTAIN_KEYS
 (snow_report, mountains, five_day, next_24, ride_saturday, freezing_level,
- snowpack) = [importlib.import_module("screens." + name) for name in NAMES]
+ snowpack, diamond_lake) = [importlib.import_module("screens." + name) for name in NAMES]
 
 
 def colors(s, left, top, right, bottom):
@@ -63,7 +66,7 @@ class SnowReportTests(unittest.TestCase):
         fresh(snow_report)
         names = [turn(snow_report, store)[0] for _ in range(4)]
         self.assertEqual(names, ["MT ASHLAND", "MT BACHELOR",
-                                 "HOOD MEADOWS", "MT ASHLAND"])
+                                 "DIAMOND LAKE", "MT ASHLAND"])
 
     def test_missing_readings_are_dashes_not_zero(self):
         store = fixture_store()
@@ -80,40 +83,97 @@ class SnowReportTests(unittest.TestCase):
         fresh(snow_report)
         self.assertNotIn('12" DEEP', turn(snow_report, store))
 
-    def test_snow_falls_behind_the_picture(self):
+    def test_snow_falls_clear_of_the_words(self):
         store = fixture_store()
         fresh(snow_report)
         s = drawn(snow_report, store)
-        still = {at: color for at, color in lit(s).items()
-                 if color not in (0x6D92DB, gfx.WHITE)}
-        for i in range(100):
-            snow_report.tick(s, store, NOW, i * 0.1)
-            now_lit = lit(s)
-            self.assertEqual({at: now_lit.get(at) for at in still}, still)
+        for i in range(60):
+            snow_report.tick(s, store, NOW, i * 0.17)
+            self.assertEqual(bright_beside_text(s), [])
+
+
+class DiamondLakeTests(unittest.TestCase):
+    def test_fixture_readings(self):
+        self.assertEqual(strings(drawn(diamond_lake, fixture_store())), [
+            "DIAMOND LAKE", '4"', "24 HR", '11"', "3 DAYS", '12" DEEP',
+            'UP 8"', "NEXT 5 DAYS", "WED", '3"', "THU", '14"', "FRI", '1"',
+            "SAT", '3"', "SUN", '1"'])
+
+    def test_whether_the_snow_is_building_or_settling(self):
+        for change, said in ((3, 'UP 3"'), (-2, 'DOWN 2"'), (0, "NO CHANGE"),
+                             (None, "")):
+            store = fixture_store()
+            store.get("snotel")["diamond"]["change"] = change
+            self.assertEqual(strings(drawn(diamond_lake, store))[6], said)
+
+    def test_missing_readings_are_dashes_and_no_depth(self):
+        store = fixture_store()
+        store.put("recent_snow", {}, NOW)
+        store.put("mountains", {"ashland": [(2026, 12, 22, 0, 1, 0, 3)]}, NOW)
+        store.get("snotel")["diamond"]["date"] = (2026, 12, 19)
+        self.assertEqual(strings(drawn(diamond_lake, store)), [
+            "DIAMOND LAKE", "--", "24 HR", "--", "3 DAYS", "NEXT 5 DAYS",
+            "WED", "--", "THU", "--", "FRI", "--", "SAT", "--", "SUN", "--"])
+
+    def test_deeper_days_have_taller_banks_under_their_labels(self):
+        s = drawn(diamond_lake, fixture_store())
+        tops = [min(y for y in range(52, 64) if s.peek(int(i * 25.6) + 12, y))
+                for i in range(5)]
+        self.assertEqual(min(tops), tops[1])  # Thursday's 14 inches
+        self.assertGreater(tops[2], tops[0])
 
 
 class MountainComparisonTests(unittest.TestCase):
-    def test_sorted_by_the_last_day_with_ties_in_config_order(self):
+    def test_each_mountain_in_config_order(self):
         self.assertEqual(
             strings(drawn(mountains, fixture_store())),
-            ["LAST 24H", "5 DAY",
-             "BACHELOR", '4"', "+11", "MEADOWS", '4"', "+23",
-             "ASHLAND", '0"', "+9", "SHASTA", '0"', "+17"])
+            ["ASHLAND", '0"', "+9", "SHASTA", '0"', "+17",
+             "BACHELOR", '4"', "+11", "DIAMOND", '4"', "+23"])
 
-    def test_missing_snow_goes_last_as_dashes(self):
+    def test_missing_snow_is_dashes(self):
         store = fixture_store()
         del store.get("recent_snow")["bachelor"]
         del store.get("mountains")["bachelor"]
         texts = strings(drawn(mountains, store))
-        self.assertEqual(texts[-3:], ["BACHELOR", "--", "+--"])
+        self.assertEqual(texts[6:9], ["BACHELOR", "--", "+--"])
+
+    def heights(self, recent, coming):
+        """Rows of white, and of white and blue together, at each stake."""
+        store = extreme_store(coming / 5, 30, 0, 0, 0)
+        store.put("recent_snow", {key: (recent.get(key, 0), None)
+                                  for key in KEYS}, NOW)
+        s = drawn(mountains, store)
+        white = plain(snow._BANK[0]), plain(snow._BANK[1])
+        blue = [plain(rgb) for rgb in mountains._COMING]
+        found = []
+        for i in range(4):
+            column = [s.palette[s.peek(i * 32 + 12, y)] for y in range(64)]
+            whites = [y for y, rgb in enumerate(column) if y > 24 and rgb in white]
+            blues = [y for y, rgb in enumerate(column) if rgb in blue]
+            found.append((64 - min(whites or [64]),
+                          64 - min(blues + whites or [64])))
+        return found
+
+    def test_one_scale_for_all(self):
+        found = self.heights({"ashland": 4, "shasta": 8}, 5)
+        self.assertGreater(found[1][0], found[0][0] + 2)
+        self.assertEqual(found[2][0], 0)
+        for white, both in found:
+            self.assertGreater(both, white)
+
+    def test_deep_snow_is_scaled_to_fit(self):
+        for inches in (30, 99, 400):
+            for _, both in self.heights({"shasta": inches}, inches):
+                self.assertLess(both, 34)
 
     def test_the_leader_is_picked_out_only_if_it_snowed(self):
         s = drawn(mountains, fixture_store())
-        self.assertIn(gfx.SUN, colors(s, 0, 10, 56, 17))
+        self.assertIn(plain(pictures.SUN), colors(s, 64, 2, 96, 7))
+        self.assertNotIn(plain(pictures.SUN), colors(s, 0, 2, 64, 7))
         store = fixture_store()
-        store.put("recent_snow", dict.fromkeys(KEYS, 0), NOW)
-        self.assertNotIn(gfx.SUN, colors(drawn(mountains, store), 0, 0,
-                                         128, 64))
+        store.put("recent_snow", dict.fromkeys(KEYS, (0, 0)), NOW)
+        self.assertNotIn(plain(pictures.SUN),
+                         colors(drawn(mountains, store), 0, 0, 128, 64))
 
 
 class FiveDayTests(unittest.TestCase):
@@ -134,27 +194,38 @@ class FiveDayTests(unittest.TestCase):
         self.assertEqual(strings(drawn(five_day, store))[0], "MT SHASTA")
 
     def thursday(self, code, high, inches):
-        """The colors of Thursday's picture for that forecast."""
+        """(picture, whether snow, whether rain falls) for that forecast."""
         store = fixture_store()
         store.get("mountains")["ashland"][4] = (
             2026, 12, 24, inches, high, 15, code)
         fresh(five_day)
         five_day.advance(store, NOW)
-        return colors(drawn(five_day, store), 27, 15, 51, 33)
+        drawn(five_day, store)
+        falling = [rain for left, _, rain in five_day._wet if left == 25]
+        return (five_day._kind(code, high, inches), False in falling,
+                True in falling)
 
     def test_rain_at_or_below_freezing_is_not_drawn_as_rain(self):
-        rain = {0xB6B6DB, gfx.BLUE}
-        snowing = {0xB6B6DB, gfx.ICE}
-        plain = {gfx.WHITE}
-        snap = lambda wanted: {gfx.snap(rgb) for rgb in wanted}
+        rain = ("rain", False, True)
+        snowing = ("snow", True, False)
+        plain_cloud = ("cloudy", False, False)
         for code, high, inches, picture in (
-                (51, 26, 0, plain), (61, 32, 0.09, plain),
+                (51, 26, 0, plain_cloud), (61, 32, 0.09, plain_cloud),
                 (51, 26, 0.1, snowing), (81, 32, 3, snowing),
                 (51, 33, 0, rain), (61, 33, 3, rain)):
-            self.assertEqual(self.thursday(code, high, inches),
-                             snap(picture), (code, high, inches))
+            self.assertEqual(self.thursday(code, high, inches), picture,
+                             (code, high, inches))
         for code in (56, 57, 66, 67):
-            self.assertEqual(self.thursday(code, 26, 0.5), snap(rain), code)
+            self.assertEqual(self.thursday(code, 26, 0.5), rain, code)
+
+    def test_the_skies_in_the_file_are_the_ones_named(self):
+        _, slots = pictures.read("days")
+        size = five_day._COLUMN * 64
+        self.assertEqual(len(slots), size * (len(five_day._KINDS) + 1))
+        self.assertEqual(len({slots[at:at + size] for at in
+                              range(0, len(slots), size)}), 8)
+        for code in (0, 2, 3, 45, 73, 63, 95):
+            self.assertIn(five_day._kind(code, 40, 0), five_day._KINDS)
 
     def test_a_missing_day_is_dashes_in_its_own_column(self):
         store = fixture_store()
@@ -214,25 +285,30 @@ class RideSaturdayTests(unittest.TestCase):
     def test_fixture_ranking(self):
         self.assertEqual(
             strings(drawn(ride_saturday, fixture_store())),
-            ["RIDE SATURDAY", "SHASTA", '10"', "1H45", "MEADOWS", '16"',
-             "5H", "ASHLAND", '5"', "1H", "BACHELOR", '9"', "3H30"])
+            ["MT SHASTA", '10"', "NEW", "1 HR 45", "RIDE SATURDAY",
+             "ASHLAND", '5"', "1 HR", "BACHELOR", '9"', "3 HR 30"])
 
-    def test_the_pick_is_banded(self):
-        s = drawn(ride_saturday, fixture_store())
-        self.assertIn(ride_saturday._BAND, colors(s, 0, 12, 128, 23))
-        self.assertNotIn(ride_saturday._BAND, colors(s, 0, 23, 128, 64))
+    def test_the_picture_is_of_the_pick(self):
+        def above(s):
+            return [s.peek(x, y) for y in range(20, 34) for x in range(90, 128)]
 
-    def test_the_band_is_too_dim_to_wash_out_white(self):
-        band = ride_saturday._BAND
-        for channel in (band >> 16, band >> 8 & 255, band & 255):
-            self.assertLessEqual(channel, 0x24)
+        shasta = drawn(ride_saturday, fixture_store())
+        store = fixture_store()
+        days = store.get("mountains")
+        days["bachelor"] = [row[:3] + (50,) + row[4:] for row in days["bachelor"]]
+        bachelor = drawn(ride_saturday, store)
+        self.assertEqual(strings(bachelor)[0], "MT BACHELOR")
+        self.assertNotEqual(above(shasta), above(bachelor))
 
-    def test_no_pick_and_dashes_without_a_forecast(self):
+    def test_no_picture_and_dashes_without_a_forecast(self):
         store = fixture_store()
         store.put("mountains", {}, NOW)
         s = drawn(ride_saturday, store)
-        self.assertEqual(strings(s).count("--"), 4)
-        self.assertNotIn(ride_saturday._BAND, lit(s).values())
+        self.assertEqual(strings(s).count("--"), 3)
+        first = lit(s)
+        self.assertLess(len(first), 600)
+        ride_saturday.tick(s, store, NOW, 2.0)
+        self.assertEqual(lit(s), first)
 
 
 class FreezingLevelTests(unittest.TestCase):
@@ -245,8 +321,8 @@ class FreezingLevelTests(unittest.TestCase):
     def test_warmest_point_of_the_next_two_days(self):
         self.assertEqual(
             strings(drawn(freezing_level, fixture_store())),
-            ["FREEZING LEVEL", "NEXT 48H", "5.3K", "ASHL", "5.4K", "SHAS",
-             "5.7K", "BACH", "4.9K", "HOOD"])
+            ["FREEZING LEVEL", "NEXT 48H", "ASHL", "5.3K", "SHAS", "5.4K",
+             "BACH", "5.7K", "DIAM", "4.9K"])
 
     def test_points_past_or_beyond_two_days_are_not_used(self):
         store = self.store(1000)
@@ -256,43 +332,88 @@ class FreezingLevelTests(unittest.TestCase):
         self.assertEqual(strings(drawn(freezing_level, store)).count("1.0K"),
                          4)
 
-    def test_snow_mixed_and_rain_against_base_and_top(self):
-        def mountain(feet):  # Meadows: 4528 to 7305
-            s = drawn(freezing_level, self.store(feet))
-            return colors(s, 99, 9, 128, 45) - {0xFF4992}
+    def test_the_line_against_each_base_and_top(self):
+        def row(i, feet):
+            drawn(freezing_level, self.store(feet))
+            return freezing_level._line[freezing_level._PLACES[i][1]]
 
-        self.assertEqual(mountain(4528), {gfx.WHITE})
-        self.assertEqual(mountain(4600), {gfx.WHITE, gfx.HOT})
-        self.assertEqual(mountain(7200), {gfx.WHITE, gfx.HOT})
-        self.assertEqual(mountain(7305), {gfx.HOT})
+        for i, key in enumerate(KEYS):
+            mountain = config.MOUNTAINS[key]
+            base, top = mountain["base_ft"], mountain["top_ft"]
+            summit = freezing_level._PLACES[i][2]
+            self.assertGreaterEqual(row(i, base), freezing_level._BASE, key)
+            self.assertLess(row(i, base + 50), freezing_level._BASE, key)
+            self.assertAlmostEqual(row(i, (base + top) / 2),
+                                   (freezing_level._BASE + summit) / 2, delta=1)
+            self.assertLessEqual(row(i, top), summit, key)
+
+    def test_a_name_is_orange_where_it_rains_at_the_base(self):
+        s = drawn(freezing_level, self.store(5600))  # above two of the bases
+        hot = [plain(pictures.HOT) in colors(s, i * 32, 51, i * 32 + 32, 56)
+               for i in range(4)]
+        self.assertEqual(hot, [False, True, False, True])
+
+    def test_snow_falls_above_the_line_and_rain_below(self):
+        store = self.store(6400)
+        s = drawn(freezing_level, store)
+        first = lit(s)
+        kinds = set()
+        for i in range(40):
+            freezing_level.tick(s, store, NOW, i * 0.21)
+            for (x, y), rgb in lit(s).items():
+                if first.get((x, y)) == rgb:
+                    continue
+                if rgb == plain(freezing_level._RAIN):
+                    self.assertGreater(y, freezing_level._line[x])
+                    kinds.add("rain")
+                elif rgb == plain(pictures.WHITE):
+                    self.assertLess(y, freezing_level._line[x])
+                    kinds.add("snow")
+        self.assertEqual(kinds, {"rain", "snow"})
 
     def test_a_mountain_with_no_levels_shows_dashes(self):
         store = fixture_store()
         del store.get("freezing")["shasta"]
         texts = strings(drawn(freezing_level, store))
-        self.assertEqual(texts[4:6], ["--", "SHAS"])
-        self.assertIn("HOOD", texts)
+        self.assertEqual(texts[4:6], ["SHAS", "--"])
+        self.assertIn("DIAM", texts)
+        self.assertEqual({row is None for row in freezing_level._line[32:64]},
+                         {True})
 
 
 class SnowpackTests(unittest.TestCase):
     def test_percent_of_median(self):
         self.assertEqual(
             strings(drawn(snowpack, fixture_store())),
-            ["SNOWPACK", "VS NORMAL", "ASHLAND", "41%", "BACHELOR", "51%",
-             "MT HOOD", "76%"])
+            ["ASHLAND", "NORMAL", "41%", "DIAMOND LK", "NORMAL", "35%",
+             "BACHELOR", "NORMAL", "51%"])
 
     def test_no_percent_without_a_median_or_a_current_date(self):
         store = fixture_store()
         data = store.get("snotel")
         data["ashland"]["median"] = 0
         data["bachelor"]["median"] = None
-        data["meadows"]["swe_date"] = (2026, 12, 19)  # the depth is current
+        data["diamond"]["swe_date"] = (2026, 12, 19)  # the depth is current
         self.assertEqual(strings(drawn(snowpack, store)).count("--"), 3)
 
     def test_a_missing_depth_does_not_hide_the_percent(self):
         store = fixture_store()
-        store.get("snotel")["meadows"].update(depth=None, date=None)
-        self.assertIn("76%", strings(drawn(snowpack, store)))
+        store.get("snotel")["diamond"].update(depth=None, date=None)
+        self.assertIn("35%", strings(drawn(snowpack, store)))
+
+
+    def test_a_normal_year_reaches_the_dashed_line(self):
+        def top(percent):
+            """The first row of snow left of the trees."""
+            s = drawn(snowpack, extreme_store(0, 30, 0, 0, percent))
+            return min([y for y in range(8, 64)
+                        if s.palette[s.peek(14, y)] >> 16 > 150 and y > 34
+                        or s.palette[s.peek(25, y)] >> 16 > 150
+                        and not 15 <= y <= 24] or [64])
+
+        self.assertAlmostEqual(top(100), snowpack._NORMAL, delta=3)
+        self.assertGreater(top(50), top(100) + 12)
+        self.assertGreaterEqual(top(400), 16)
 
 
 def extreme_store(inches, temp, depth, feet, percent):
@@ -300,12 +421,12 @@ def extreme_store(inches, temp, depth, feet, percent):
     store.put("mountains", {
         key: [(2026, 12, day, inches, temp, temp, 75)
               for day in range(20, 30)] for key in KEYS}, NOW)
-    store.put("recent_snow", dict.fromkeys(KEYS, inches), NOW)
+    store.put("recent_snow", dict.fromkeys(KEYS, (inches, inches)), NOW)
     store.put("freezing", {
         key: [(NOW + 3600, feet),
               (timeutil.parse_iso("2026-12-26T20:00"), feet)]
         for key in KEYS}, NOW)
-    station = {"depth": depth, "swe": percent, "median": 100,
+    station = {"depth": depth, "change": -99, "swe": percent, "median": 100,
                "date": (2026, 12, 22), "swe_date": (2026, 12, 22)}
     store.put("snotel", {key: dict(station) for key in KEYS
                          if key != "shasta"}, NOW)
@@ -322,7 +443,7 @@ class ExtremeTests(unittest.TestCase):
                  (9, 100, 0, 9999, 100), (0, -8, 100, 5000, 0))
         for name, screen in zip(NAMES, (
                 snow_report, mountains, five_day, next_24, ride_saturday,
-                freezing_level, snowpack)):
+                freezing_level, snowpack, diamond_lake)):
             for case in cases:
                 store = extreme_store(*case)
                 key = None
@@ -330,7 +451,10 @@ class ExtremeTests(unittest.TestCase):
                     if hasattr(screen, "advance"):
                         screen.advance(store, NOW)
                     with self.subTest(name, case=case):
-                        boxes = list(drawn(screen, store).boxes.values())
+                        s = drawn(screen, store)
+                        if screen is not next_24:
+                            self.assertEqual(bright_beside_text(s), [])
+                        boxes = list(s.boxes.values())
                         for i, a in enumerate(boxes):
                             self.assertGreaterEqual(a[1], 0, a)
                             self.assertGreaterEqual(a[2], 0, a)
@@ -340,50 +464,13 @@ class ExtremeTests(unittest.TestCase):
                                 self.assertFalse(overlaps(a, b), (a, b))
 
 
-    def test_comparison_bars_stay_clear_of_their_figures(self):
-        for case in ((99, 30, 0, 0, 0), (9999, 30, 0, 0, 0)):
-            store = extreme_store(*case)
-            store.put("recent_snow", {"ashland": case[0], "shasta": 1,
-                                      "bachelor": case[0] / 2,
-                                      "meadows": 0}, NOW)
-            s = drawn(mountains, store)
-            figures = {box[2]: box for box in s.boxes.values()
-                       if box[0].endswith('"')}
-            totals = {box[2] - 1: box for box in s.boxes.values()
-                      if box[0].startswith("+")}
-            self.assertEqual((len(figures), len(totals)), (4, 4))
-            for top, figure in figures.items():
-                bar = [x for x in range(56, 128)
-                       if s.palette[s.bitmap[x, top + 3]]
-                       in (gfx.snap(gfx.ICE), gfx.snap(gfx.BLUE))
-                       and x < figure[3]]  # the five-day figure is blue too
-                if bar:
-                    self.assertLess(max(bar) + 1, figure[1], (case, figure))
-                # A blank column at least before the five-day figure.
-                self.assertLess(figure[3], totals[top][1], (case, figure))
-
-    def test_freezing_lines_stay_clear_of_the_header_and_names(self):
-        for feet in (0, 2500, 5000, 9999, 20000):
-            s = drawn(freezing_level, extreme_store(0, 30, 0, feet, 0))
-            pink = gfx.snap(0xFF4992)
-
-            def dashed(x, y):
-                return all((s.palette[s.bitmap[x + k, y]] == pink) == (k % 2 == 0)
-                           for k in range(27))
-
-            for i in range(4):
-                rows = [y for y in range(64) if dashed(3 + i * 32, y)]
-                self.assertEqual(len(rows), 1, (feet, i))
-                # The header ends on row 5 and the names start on row 59.
-                self.assertTrue(7 <= rows[0] <= 57, (feet, rows))
-
-
 class SettingsTests(unittest.TestCase):
-    def test_only_two_screens_move(self):
+    def test_which_screens_downloads_may_hold_up(self):
         for name in NAMES:
             screen = importlib.import_module("screens." + name)
-            self.assertEqual(getattr(screen, "STILL", False),
-                             name not in ("snow_report", "next_24"), name)
+            self.assertEqual(
+                getattr(screen, "STILL", False),
+                name not in ("snow_report", "next_24", "diamond_lake"), name)
 
     def test_needs_and_uses(self):
         self.assertEqual(snow_report.NEEDS, ("mountains",))

@@ -33,7 +33,7 @@ footer ul{padding-left:20px;margin-block:12px 0}footer li{margin-bottom:9px;max-
 </style></head><body>
 <header>
 <h1>Panel graphics, round two</h1>
-<p>Seventeen screens redrawn as small paintings, at your panel’s real 128 × 64 dots.</p>
+<p>Seventeen screens redrawn as small paintings, plus a new one for Diamond Lake, at your panel’s real 128 × 64 dots.</p>
 <div id="case"><canvas id="main" role="img" aria-label="Simulated LED panel"></canvas></div>
 <div id="bar"><div id="cap"><h2 id="nm"></h2><p id="ds"></p></div>
 <div id="ctl"><button id="next">Next screen</button><button id="old" aria-pressed="false">Show today’s version</button><button id="fine" aria-pressed="true">Finer color</button><button id="auto" aria-pressed="true">Auto-rotate</button></div></div>
@@ -42,7 +42,7 @@ footer ul{padding-left:20px;margin-block:12px 0}footer li{margin-bottom:9px;max-
 <section><h2>Home and sky</h2><div class="grid" data-g="home"></div></section>
 <section class="alt"><h2>The river, and an alert</h2><div class="grid" data-g="river alert"></div></section>
 <footer><h2>Good to know</h2><ul>
-<li>These pictures count on a finer color setting than the panel uses now. Turn off “Finer color” to see them at today’s setting. The finer one hasn’t been tried on your panel, and it could cause flicker, so it’s the first thing to test.</li>
+<li>Your panel now runs the finer color setting these pictures need, at 40% brightness. Turn off “Finer color” to see them at the old setting.</li>
 <li>Brightness is closer to real LEDs than in the first mockups, which showed dark colors too dark. That’s why the teal bar surprised us.</li>
 <li>Backdrops would be saved as ready-made pictures, with only the numbers and a few small things moving on top. A few need trimming to the panel’s limit of 256 colors per screen.</li>
 <li>All text sits on a dark edge, so it stays readable over the art.</li>
@@ -63,7 +63,7 @@ const watch=new IntersectionObserver(es=>es.forEach(e=>{views.find(v=>v.c===e.ta
 document.querySelectorAll('[data-i]').forEach(b=>{const v={c:b.querySelector('canvas'),i:+b.dataset.i,on:false,due:0};views.push(v);watch.observe(v.c);b.onclick=()=>{setAuto(false);pick(v.i);$('case').scrollIntoView({block:'center',behavior:still?'auto':'smooth'})}});
 watch.observe($('main'));
 const setAuto=a=>{auto=a;since=performance.now();$('auto').setAttribute('aria-pressed',a)};
-const pick=i=>{cur=i;since=performance.now();const s=scenes[i];$('nm').textContent=s.n;$('ds').textContent=old?'This is how the panel draws it now, with older test numbers.':s.d+' '+tag(s)+'.';$('main').setAttribute('aria-label','Simulated LED panel: '+s.n);document.querySelectorAll('[data-i]').forEach(b=>b.setAttribute('aria-current',+b.dataset.i===i))};
+const pick=i=>{cur=i;$('old').hidden=!scenes[i].old;since=performance.now();const s=scenes[i];$('nm').textContent=s.n;$('ds').textContent=old&&s.old?'This is how the panel draws it now, with older test numbers.':s.d+' '+tag(s)+'.';$('main').setAttribute('aria-label','Simulated LED panel: '+s.n);document.querySelectorAll('[data-i]').forEach(b=>b.setAttribute('aria-current',+b.dataset.i===i))};
 $('next').onclick=()=>pick((cur+1)%scenes.length);$('auto').onclick=()=>setAuto(!auto);
 $('old').onclick=()=>{old=!old;$('old').setAttribute('aria-pressed',old);pick(cur);since=performance.now();force=true};
 $('fine').onclick=()=>{fine=!fine;$('fine').setAttribute('aria-pressed',fine);force=true};
@@ -72,7 +72,7 @@ const dots={};
 const mesh=n=>{if(!dots[n]){const c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');x.fillStyle='#0b0a0a';x.fillRect(0,0,n,n);x.globalCompositeOperation='destination-out';x.beginPath();x.arc(n/2,n/2,n*.47,0,7);x.fill();dots[n]=c}return dots[n]};
 const blit=(v,src)=>{const r=v.c.clientWidth*Math.min(2,devicePixelRatio||1),n=Math.max(3,Math.min(12,Math.round(r/W)));if(v.n!==n){v.n=n;v.c.width=n*W;v.c.height=n*H;v.x=v.c.getContext('2d')}const x=v.x,w=n*W,h=n*H;x.globalCompositeOperation='source-over';x.globalAlpha=1;x.imageSmoothingEnabled=false;x.drawImage(src,0,0,w,h);x.fillStyle=x.createPattern(mesh(n),'repeat');x.fillRect(0,0,w,h);
   x.globalCompositeOperation='lighter';x.globalAlpha=.14;x.imageSmoothingEnabled=true;x.drawImage(src,0,0,w,h)};
-const one=(v,ms)=>{const s=scenes[v.big?cur:v.i];if(v.big&&old){const o=olds[s.old];if(o.complete)blit(v,o);return}draw(s,still?2.2:ms/1000,new Date());show(im.data,fine?31:7);ox.putImageData(im,0,0);blit(v,off)};
+const one=(v,ms)=>{const s=scenes[v.big?cur:v.i];if(v.big&&old&&s.old){const o=olds[s.old];if(o.complete)blit(v,o);return}draw(s,still?2.2:ms/1000,new Date());show(im.data,fine?31:7);ox.putImageData(im,0,0);blit(v,off)};
 let last=0,turn=0;
 const tick=ms=>{requestAnimationFrame(tick);if(ms-last<60)return;last=ms;if(auto&&ms-since>8000)pick((cur+1)%scenes.length);if(still&&!force&&ms>4000&&ms-(tick.s||0)<1500)return;tick.s=ms;
   if(force){force=false;views.forEach(v=>{if(v.on)one(v,ms)});return}

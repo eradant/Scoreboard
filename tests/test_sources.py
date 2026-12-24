@@ -72,16 +72,16 @@ class UrlTests(unittest.TestCase):
         self.assertIn("&temperature_unit=fahrenheit&wind_speed_unit=mph", url)
 
     def test_mountain_sources_ask_for_all_four_in_order(self):
-        places = ("latitude=42.08,41.32,43.99,45.33"
-                  "&longitude=-122.72,-122.20,-121.68,-121.66"
-                  "&elevation=2010,2100,2300,2000&")
+        places = ("latitude=42.08,41.32,43.99,43.18"
+                  "&longitude=-122.72,-122.20,-121.68,-122.14"
+                  "&elevation=2010,2100,2300,1610&")
         for source in (mountains, recent_snow, freezing):
             self.assertIn(places, source.url(SETTINGS, NOW))
 
     def test_dated_urls_cover_the_last_four_days(self):
         self.assertIn("&beginDate=2026-12-19&endDate=2026-12-22&",
                       snotel.url(SETTINGS, NOW))
-        self.assertIn("stationTriplets=341:OR:SNTL,815:OR:SNTL,651:OR:SNTL&",
+        self.assertIn("stationTriplets=341:OR:SNTL,815:OR:SNTL,442:OR:SNTL&",
                       snotel.url(SETTINGS, NOW))
         self.assertTrue(shasta.url(SETTINGS, NOW).endswith(
             "&Start=2026-12-19&End=2026-12-22"))
@@ -175,22 +175,33 @@ class RecentSnowTests(unittest.TestCase):
     def test_sum_of_last_24_hours(self):
         data = parse(recent_snow)
         for key, reply in zip(config.MOUNTAIN_KEYS, fixture(recent_snow)):
-            self.assertAlmostEqual(data[key], sum(reply["hourly"]["snowfall"]))
-        self.assertGreater(data["meadows"], 1)
+            inches = reply["hourly"]["snowfall"]
+            self.assertAlmostEqual(data[key][0], sum(inches[-24:]))
+            self.assertAlmostEqual(data[key][1], sum(inches))
+        self.assertGreater(data["diamond"][0], 1)
+        self.assertGreater(data["diamond"][1], data["diamond"][0])
+
+    def test_no_three_days_from_a_shorter_reply(self):
+        doc = fixture(recent_snow)
+        for name in ("time", "snowfall"):
+            del doc[3]["hourly"][name][0]
+        data = parse(recent_snow, doc)["diamond"]
+        self.assertAlmostEqual(data[0], 3.692)
+        self.assertIsNone(data[1])
 
     def test_older_hours_are_left_out(self):
         doc = fixture(recent_snow)
         for reply in doc:
-            reply["hourly"]["time"].insert(0, "2026-12-21T16:00")
+            reply["hourly"]["time"].insert(0, "2026-12-19T16:00")
             reply["hourly"]["snowfall"].insert(0, 99.0)
         self.assertEqual(parse(recent_snow, doc), parse(recent_snow))
 
     def test_nulls_are_skipped(self):
         doc = fixture(recent_snow)
-        doc[0]["hourly"]["snowfall"] = [1.0, None, 2.0] + [None] * 21
-        doc[1]["hourly"]["snowfall"] = [None] * 24
+        doc[0]["hourly"]["snowfall"] = [4.0] * 48 + [1.0, None, 2.0] + [None] * 21
+        doc[1]["hourly"]["snowfall"] = [None] * 72
         data = parse(recent_snow, doc)
-        self.assertEqual(data["ashland"], 3.0)
+        self.assertEqual(data["ashland"], (3.0, 195.0))
         self.assertNotIn("shasta", data)
 
 
@@ -352,11 +363,13 @@ class RiverForecastTests(unittest.TestCase):
 class SnotelTests(unittest.TestCase):
     def test_latest_values(self):
         data = parse(snotel)
-        self.assertEqual(sorted(data), ["ashland", "bachelor", "meadows"])
-        self.assertEqual(data["meadows"], {"depth": 68, "swe": 13.0, "median": 17.0,
+        self.assertEqual(sorted(data), ["ashland", "bachelor", "diamond"])
+        self.assertEqual(data["diamond"], {"depth": 12, "swe": 1.5, "median": 4.3,
+                                           "change": 8,
                                            "date": (2026, 12, 21),
                                            "swe_date": (2026, 12, 21)})
         self.assertEqual(data["ashland"], {"depth": 12, "swe": 2.8, "median": 6.9,
+                                           "change": 3,
                                            "date": (2026, 12, 21),
                                            "swe_date": (2026, 12, 20)})
 
@@ -365,30 +378,36 @@ class SnotelTests(unittest.TestCase):
         depth, water = doc[2]["data"]
         depth["values"][-1]["value"] = None
         water["values"][-1]["value"] = None
-        self.assertEqual(parse(snotel, doc)["meadows"],
-                         {"depth": 58, "swe": 11.1, "median": 16.6,
+        self.assertEqual(parse(snotel, doc)["diamond"],
+                         {"depth": 4, "swe": 0.4, "median": 4.1, "change": 4,
                           "date": (2026, 12, 20),
                           "swe_date": (2026, 12, 20)})
+
+    def test_no_change_without_the_day_before(self):
+        doc = fixture(snotel)
+        doc[2]["data"][0]["values"][-2]["value"] = None
+        self.assertIsNone(parse(snotel, doc)["diamond"]["change"])
 
     def test_water_keeps_its_own_date(self):
         doc = fixture(snotel)
         depth, water = doc[2]["data"]
         water["values"][-1]["value"] = None
-        meadows = parse(snotel, doc)["meadows"]
-        self.assertEqual(meadows["date"], (2026, 12, 21))
-        self.assertEqual(meadows["swe_date"], (2026, 12, 20))
+        diamond = parse(snotel, doc)["diamond"]
+        self.assertEqual(diamond["date"], (2026, 12, 21))
+        self.assertEqual(diamond["swe_date"], (2026, 12, 20))
         for row in depth["values"]:
             row["value"] = None
-        meadows = parse(snotel, doc)["meadows"]
-        self.assertIsNone(meadows["date"])
-        self.assertEqual(meadows["swe_date"], (2026, 12, 20))
+        diamond = parse(snotel, doc)["diamond"]
+        self.assertIsNone(diamond["date"])
+        self.assertEqual(diamond["swe_date"], (2026, 12, 20))
 
     def test_missing_station_is_all_none(self):
         data = parse(snotel, fixture(snotel)[1:])
         self.assertEqual(data["ashland"],
                          {"depth": None, "swe": None, "median": None,
+                          "change": None,
                           "date": None, "swe_date": None})
-        self.assertEqual(data["meadows"]["depth"], 68)
+        self.assertEqual(data["diamond"]["depth"], 12)
 
 
 class ShastaTests(unittest.TestCase):
@@ -608,16 +627,17 @@ class ConfigTests(unittest.TestCase):
     def test_snow_season_screens(self):
         self.assertNotIn("five_day", config.SNOW_SCREENS)
         self.assertEqual(config.SNOW_SCREENS, (
-            "snow_report", "mountains", "ride_saturday", "freezing_level",
-            "snowpack", "road"))
+            "snow_report", "diamond_lake", "mountains", "ride_saturday",
+            "freezing_level", "snowpack", "road"))
 
     def test_mountains(self):
-        rows = [(m["elevation"], m["base_ft"], m["top_ft"], m["drive_h"])
+        rows = [(m["elevation"], m["base_ft"], m["top_ft"], m.get("drive_h"))
                 for m in (config.MOUNTAINS[k] for k in config.MOUNTAIN_KEYS)]
         self.assertEqual(config.MOUNTAIN_KEYS,
-                         ("ashland", "shasta", "bachelor", "meadows"))
+                         ("ashland", "shasta", "bachelor", "diamond"))
         self.assertEqual(rows, [(2010, 6344, 7533, 1), (2100, 5500, 7536, 1.75),
-                                (2300, 5700, 9065, 3.5), (2000, 4528, 7305, 5)])
+                                (2300, 5700, 9065, 3.5), (1610, 5190, 9184, None)])
+        self.assertEqual(config.RIDE_KEYS, ("ashland", "shasta", "bachelor"))
         self.assertEqual(config.GAUGES, ("14339000", "14359000", "14361500",
                                          "14372300", "14366000", "14377100"))
 

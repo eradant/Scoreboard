@@ -9,6 +9,7 @@ sys.path.append(ROOT)
 sys.path.append(os.path.join(ROOT, "tools"))
 
 import config
+import font
 import gfx
 import timeutil
 from fakes import NOW, Bitmap, Palette, fixture_store
@@ -37,6 +38,29 @@ class Recorder(gfx.Surface):
 def lit(s):
     return {(x, y): s.palette[s.bitmap[x, y]]
             for y in range(64) for x in range(128) if s.bitmap[x, y]}
+
+
+def plain(rgb):
+    """The color in the palette for one of pictures.py's."""
+    return rgb & 0xFFFFFF
+
+
+def bright_beside_text(s):
+    """[(text, x, y)] of pixels touching a letter that are neither black nor
+    part of one: bright text on a picture needs an edge to stand out."""
+    letters = {}
+    for string, left, top, _, bottom in s.boxes.values():
+        size = {5: 0, 7: 1, 14: 2, 28: 4}[bottom - top]
+        for ch in string.upper():
+            for column in font.glyph(ch, size):
+                for row in range(bottom - top):
+                    if column >> row & 1:
+                        letters[left, top + row] = string
+                left += 1
+            left += size or 1
+    return [(string, x + i, y + j) for (x, y), string in letters.items()
+            for i in (-1, 0, 1) for j in (-1, 0, 1)
+            if (x + i, y + j) not in letters and s.peek(x + i, y + j)]
 
 
 def drawn(screen, store, now=NOW, seconds=None):
@@ -103,6 +127,25 @@ class EveryScreenTests(unittest.TestCase):
                         for i, a in enumerate(boxes):
                             for b in boxes[i + 1:]:
                                 self.assertFalse(overlaps(a, b), (a, b))
+
+    def test_text_on_a_picture_keeps_its_edge(self):
+        for screen in SCREENS:
+            if not hasattr(screen, "pictures"):
+                continue
+            store = fixture_store()
+            for _ in range(len(config.MOUNTAIN_KEYS)):
+                if hasattr(screen, "advance"):
+                    screen.advance(store, NOW)
+                s = drawn(screen, store)
+                for seconds in (0, 0.7, 2.9, 8.8):
+                    screen.tick(s, store, NOW, seconds)
+                    self.assertEqual(bright_beside_text(s), [], screen.NAME)
+
+    def test_colors_leave_room_in_the_palette(self):
+        for screen in SCREENS:
+            if hasattr(screen, "pictures"):
+                s = drawn(screen, fixture_store(), seconds=3.0)
+                self.assertLess(len(s._colors), 256, screen.NAME)
 
     def test_motion_leaves_no_trail(self):
         for screen in SCREENS:

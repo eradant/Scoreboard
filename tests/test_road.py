@@ -11,6 +11,7 @@ sys.path.append(os.path.join(ROOT, "tests"))
 
 import config
 import gfx
+import pictures
 import net
 import timeutil
 from fakes import NOW, SETTINGS, fixture_store
@@ -18,7 +19,7 @@ from rotation import Rotation
 from screens import clock, road
 from sources import home, roads
 from test_app import UNSET, Rig
-from test_screens import drawn, lit, overlaps, strings
+from test_screens import bright_beside_text, drawn, lit, overlaps, plain, strings
 
 SUMMER = timeutil.parse_iso("2026-07-14T19:00:00Z")
 
@@ -94,9 +95,13 @@ class RoadScreenTests(unittest.TestCase):
             s = drawn(road, store(chains=code, surface=0))
             return {c for (x, y), c in lit(s).items() if 23 <= y < 30}
 
-        for code, rgb in (("0", gfx.GREEN), ("A", gfx.HOT), ("B", road.RED),
-                          ("C", road.RED), ("D", road.RED), ("E", gfx.SUN)):
-            self.assertEqual(color(code), {gfx.snap(rgb)}, code)
+        for code, rgb in (("0", pictures.GREEN), ("A", pictures.HOT),
+                          ("B", pictures.RED), ("C", pictures.RED),
+                          ("D", pictures.RED), ("E", pictures.SUN)):
+            self.assertIn(plain(rgb), color(code), code)
+            others = {plain(other) for other in (
+                pictures.GREEN, pictures.HOT, pictures.RED, pictures.SUN)}
+            self.assertEqual(color(code) & others, {plain(rgb)}, code)
 
     def test_a_report_past_its_time_or_12_hours_old_is_not_current(self):
         at = timeutil.parse_iso("2026-12-22T23:25:00Z")  # 3:25 PM Pacific
@@ -142,34 +147,25 @@ class RoadScreenTests(unittest.TestCase):
     def test_no_temperature(self):
         self.assertEqual(shown(store(temp_f=None))[1], "--°")
 
-    def test_all_text_is_on_black_above_the_picture_and_apart(self):
+    def test_all_text_has_its_edge_and_stays_apart(self):
         cases = [dict(temp_f=-40, surface=4, chains=code)
                  for code in ("0", "A", "B", "B1", "C", "D", "E")]
         cases += [dict(temp_f=120, chains="C", snowing=True),
                   dict(until=NOW - 1),
                   dict(at=timeutil.parse_iso("2026-09-30T19:00:00Z"))]
-        ground = gfx.snap(road.GROUND)
         for case in cases:
             for key in ("shasta", "ashland"):
                 road.advance(store(**case), NOW)
                 s = drawn(road, store(**case))
                 boxes = list(s.boxes.values())
-                top = min(y for (x, y), c in lit(s).items() if c == ground
-                          and x == 0)
+                self.assertEqual(bright_beside_text(s), [])
                 for i, a in enumerate(boxes):
                     self.assertGreaterEqual(a[1], 0, a)
                     self.assertGreaterEqual(a[2], 0, a)
                     self.assertLessEqual(a[3], 128, a)
-                    self.assertLess(a[4], top, a)
+                    self.assertLess(a[4], 50, a)  # some road is left
                     for b in boxes[i + 1:]:
                         self.assertFalse(overlaps(a, b), (a, b))
-
-    def test_the_ground_is_dim_and_the_road_edges_are_bright(self):
-        s = drawn(road, store())
-        ground = s.palette[s.bitmap[0, 63]]
-        self.assertTrue(all(ground >> n & 255 <= 0x49 for n in (16, 8, 0)))
-        self.assertIn(gfx.WHITE, [s.palette[s.bitmap[x, 63]]
-                                  for x in range(20, 40)])
 
     def test_snow_falls_only_when_it_is_snowing_and_never_over_words(self):
         def moved(snowing):
@@ -192,14 +188,17 @@ class RoadScreenTests(unittest.TestCase):
         self.assertEqual(moved(False), set())
         self.assertGreater(len(moved(True)), 50)
 
-    def test_the_center_line_moves_and_little_else(self):
-        s = drawn(road, store())
-        first = lit(s)
-        road.tick(s, store(), NOW, 0.4)
-        changed = {at for at in set(first) | set(lit(s))
-                   if first.get(at) != lit(s).get(at)}
-        self.assertTrue(0 < len(changed) < 80, len(changed))
-        self.assertTrue(all(56 <= x < 80 and y >= 34 for x, y in changed))
+    def test_the_road_comes_toward_you_below_the_words(self):
+        for code in ("0", "C"):
+            report = store(chains=code)
+            s = drawn(road, report)
+            first = lit(s)
+            road.tick(s, report, NOW, 0.4)
+            changed = {at for at in set(first) | set(lit(s))
+                       if first.get(at) != lit(s).get(at)}
+            self.assertTrue(0 < len(changed) < 200, len(changed))
+            words = max(box[4] for box in s.boxes.values())
+            self.assertGreater(min(y for _, y in changed), words)
 
 
 class KeyTests(unittest.TestCase):

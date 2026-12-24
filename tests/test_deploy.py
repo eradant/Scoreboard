@@ -53,7 +53,8 @@ class DeployTests(unittest.TestCase):
         before = os.stat(app).st_ino
         done = self.deploy()
         self.assertEqual(done.returncode, 0, done.stderr)
-        for name in ("app.py", "code.py", os.path.join("screens", "clock.py")):
+        for name in ("app.py", "code.py", os.path.join("screens", "clock.py"),
+                     "pictures.py", os.path.join("art", "road.bin")):
             self.assertEqual(read(self.board, name), read(ROOT, name), name)
         self.assertEqual(os.stat(app).st_ino, before)
         self.assertFalse(os.path.exists(os.path.join(self.board, "tests")))

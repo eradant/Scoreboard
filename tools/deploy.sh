@@ -61,6 +61,7 @@ stage "${CODE[@]}" \
     --include='/hardware.py' --include='/net.py' --include='/scoring.py' \
     --include='/snow.py' --include='/sky.py' --include='/banner.py' \
     --include='/app.py' \
+    --include='/pictures.py' --include='/art/' --include='/art/*.bin' \
     --include='/tables.py' --include='/rivers.py' \
     --include='/sources/' --include='/sources/*.py' \
     --include='/screens/' --include='/screens/*.py' \

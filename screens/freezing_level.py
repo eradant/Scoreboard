@@ -1,22 +1,26 @@
-"""Rain or snow line: each mountain against the freezing level."""
-
-import math
+"""Rain or snow line: snow falls on the range above the pink line, which is the
+highest the freezing level gets in the next 48 hours, and rain below it."""
 
 import config
 import gfx
+import pictures
 
 NAME = "freezing_level"
 NEEDS = ("freezing",)
 STILL = True
 
 _AHEAD = 48 * 3600
-_LABELS = ("ASHL", "SHAS", "BACH", "HOOD")  # in config order
-_LINE = 0xFF4992
-_UNKNOWN = 0x494949
+# In config order: a label, its column, and the row of the painted summit.
+_PLACES = (("ASHL", 16, 31), ("SHAS", 49, 15), ("BACH", 82, 21),
+           ("DIAM", 113, 17))
+_BASE = 46  # the row of every mountain's base
+_HIGHEST, _LOWEST = 10, 48  # the line stays between the title and the names
+_FAINT_PINK = gfx.eye(0x6A3450)
+_RAIN = gfx.eye(0x8FC0F0)
 
-
-def _row(feet):
-    return math.floor(56.5 - (feet - 2500) / 6800 * 46)
+_dots = gfx.Dots()
+_words = gfx.Words(edge=True)
+_line = []  # the row of the line in each column, None where it is not known
 
 
 def _warmest(levels, now):
@@ -25,50 +29,63 @@ def _warmest(levels, now):
     return max(ahead) if ahead else None
 
 
-def _mountain(s, x, base, top, feet):
-    """A triangle from base to top, orange where it would rain."""
-    bottom, summit = _row(base), _row(top)
-    if feet is None:
-        rain_below = None
-    elif feet >= top:
-        rain_below = summit - 1  # rain to the top
-    elif feet <= base:
-        rain_below = bottom  # snow to the base
-    else:  # mixed: at least a row of each
-        rain_below = min(max(_row(feet), summit), bottom - 1)
-    for y in range(summit, bottom + 1):
-        half = 2 + int((y - summit) / (bottom - summit) * 8 + 0.5)
-        if rain_below is None:
-            rgb = _UNKNOWN
-        else:
-            rgb = gfx.HOT if y > rain_below else gfx.WHITE
-        s.rect(x + 13 - half, y, half * 2 + 1, 1, rgb)
+def _row(feet, mountain, summit):
+    """The row for a height, between the mountain's own base and top."""
+    base, top = mountain["base_ft"], mountain["top_ft"]
+    row = _BASE - (feet - base) / (top - base) * (_BASE - summit)
+    if feet > base:  # rain at the base has to show
+        row = min(row, _BASE - 1)
+    return max(_HIGHEST, min(_LOWEST, row))
 
 
 def draw(s, store, now):
-    s.clear()
-    s.text("FREEZING LEVEL", 3, 1, gfx.WHITE, 0)
-    s.text("NEXT 48H", 126, 1, gfx.DIM, 0, 1)
-    levels = store.get("freezing")
-    for i, key in enumerate(config.MOUNTAIN_KEYS):
-        mountain = config.MOUNTAINS[key]
-        base = mountain["base_ft"]
-        feet = _warmest(levels.get(key, ()), now)
-        x = 3 + i * 32
-        _mountain(s, x, base, mountain["top_ft"], feet)
-        # Under the line, or under the mountain if the line crosses it.
-        label_y = _row(base) + 3
-        if feet is not None:
-            line = max(9, min(50, _row(feet)))  # kept between title and names
-            for k in range(0, 27, 2):
-                s.px(x + k, line, _LINE)
-            if line + 3 > _row(base) + 1:
-                label_y = line + 3
-        s.text("--" if feet is None else "%.1fK" % (feet / 1000), x + 13,
-               label_y, _LINE, 0, 0.5)
-        rain = feet is not None and feet > base
-        s.text(_LABELS[i], x + 13, 59, gfx.HOT if rain else gfx.DIM, 0, 0.5)
+    _dots.forget()
+    _words.clear()
+    del _line[:]
+    data = store.get("freezing")
+    levels = [_warmest(data.get(key, ()), now) for key in config.MOUNTAIN_KEYS]
+    points = [(x, _row(feet, config.MOUNTAINS[key], summit))
+              for key, feet, (_, x, summit)
+              in zip(config.MOUNTAIN_KEYS, levels, _PLACES) if feet is not None]
+    for x in range(gfx.WIDTH):
+        known = levels[min(x // 32, 3)] is not None
+        _line.append(int(gfx.curve(points, x) + 0.5) if known else None)
+
+    # Two pictures of the range: in snow, and as it looks in the rain.
+    colors, slots = pictures.read("range")
+    size = gfx.WIDTH * gfx.HEIGHT
+    whole = bytearray(slots[:size])
+    for x, row in enumerate(_line):
+        if row is not None:
+            for at in range(row * gfx.WIDTH + x, size, gfx.WIDTH):
+                whole[at] = slots[size + at]
+    s.picture(colors, whole)
+    for x, row in enumerate(_line):
+        if row is not None:
+            s.px(x, row - 1, _FAINT_PINK)
+            s.px(x, row, pictures.PINK)
+            s.px(x, row + 1, _FAINT_PINK)
+
+    _words.text(s, "FREEZING LEVEL", 3, 2, pictures.WHITE, 0)
+    _words.text(s, "NEXT 48H", 126, 2, pictures.PALE, 0, 1)
+    for key, feet, (label, x, _) in zip(config.MOUNTAIN_KEYS, levels, _PLACES):
+        rain = feet is not None and feet > config.MOUNTAINS[key]["base_ft"]
+        _words.text(s, label, x, 51, pictures.HOT if rain else pictures.WHITE,
+                    0, 0.5)
+        _words.text(s, "--" if feet is None else "%.1fK" % (feet / 1000), x,
+                    58, pictures.PINK, 0, 0.5)
+    tick(s, store, now, 0)
 
 
 def tick(s, store, now, t):
-    pass
+    points = []
+    for x, y, _ in gfx.flakes(t, 26, 0, 50, 6):
+        row = _line[x]
+        if row is not None and 8 < y < row - 1:
+            points.append((x, y, pictures.WHITE))
+    for x, y, _ in gfx.flakes(t, 26, 0, 50, 30):
+        row = _line[x]
+        if row is not None and row + 1 < y < 49:
+            points += ((x, y, _RAIN), (x, y + 1, _RAIN))
+    _dots.move(s, [point for point in points
+                   if not _words.covers(point[0], point[1])])

@@ -69,7 +69,11 @@ class Palette:
 
 
 def fixture_store(now=NOW):
-    """A Store holding every fixture, as if all had just arrived."""
+    """A Store holding every fixture, as if all had just arrived.
+
+    The forecasts for Diamond Lake were recorded at Hood Meadows, before the
+    lake took its place; its snow station's readings are its own.
+    """
     store = Store(dict(SETTINGS),
                   {source.NAME: source.REFRESH_S for source, _ in FIXTURES})
     for source, name in FIXTURES:
@@ -85,7 +89,7 @@ def fixture_store(now=NOW):
 def alerting(now=NOW):
     """fixture_store() with what sets off all three alerts."""
     store = fixture_store(now)
-    store.put("recent_snow", {"meadows": 12.0}, now)
+    store.put("recent_snow", {"diamond": (12.0, 15.0)}, now)
     store.put("air", {"aqi": 152}, now)
     store.put("river_forecast", [(now + 3600, 19.2, 41000)], now)
     return store
