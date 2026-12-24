@@ -1,7 +1,10 @@
-"""The air quality index, with a face and a scale."""
+"""The air quality index, over a view that smoke closes in on as it rises."""
+
+import math
 
 import config
 import gfx
+import pictures
 
 NAME = "smoke"
 NEEDS = ("air",)
@@ -14,10 +17,15 @@ _CATEGORIES = (
     (150, "UNHEALTHY FOR SOME", 0xFF6D00),
     (200, "UNHEALTHY", 0xFF2424),
     (300, "VERY UNHEALTHY", 0x9224B6),
-    # The official maroon is too dim to read, so the words are a brighter one.
+    # The official maroon is too dim to read, so this is a brighter one.
     (500, "HAZARDOUS", 0xB60049),
 )
-_MAROON = 0x6D0024
+_VIEWS = 4  # art/air_0.bin, clear, to art/air_3.bin, thick smoke
+_HAZE = [gfx.eye(rgb) for rgb in (0x8FA7B8, 0xB08A5C, 0x8A5230)]
+
+_dots = gfx.Dots()
+_words = gfx.Words(edge=True)
+_view = 0
 
 
 def _index(aqi):
@@ -32,36 +40,26 @@ def category(aqi):
     return _CATEGORIES[_index(aqi)][1:]
 
 
-def _face(s, color, mood):
-    """mood: 1 smiles, 0 is flat, -1 frowns."""
-    s.disc(100, 25, 15, color)
-    s.disc(94, 21, 2, 0)
-    s.disc(106, 21, 2, 0)
-    for x in range(-7, 8):
-        curve = int(x * x / 14 + 0.5)
-        y = 30 - mood * (curve - 2)
-        s.rect(100 + x, y, 1, 2, 0)
-
-
 def draw(s, store, now):
-    s.clear()
+    global _view
+    _dots.forget()
+    _words.clear()
     aqi = store.get("air")["aqi"]
-    step = _index(aqi)
+    _view = min(_index(aqi), _VIEWS - 1)
+    pictures.show(s, "air_%d" % _view)
     words, color = category(aqi)
-    s.text("AIR QUALITY", 3, 2, gfx.DIM)
-    s.text(aqi, 3, 13, color, 4)
-    s.text(words, 3, 46, color)
-    _face(s, color, 1 if step == 0 else 0 if step == 1 else -1)
-
-    for i, (_, _, rgb) in enumerate(_CATEGORIES):
-        if i == len(_CATEGORIES) - 1:
-            rgb = _MAROON
-        s.rect(int(3 + i * 20.4), 59, 19, 3, rgb)
-    # The marker is as far along its block as the index is in its category.
-    bottom = _CATEGORIES[step - 1][0] if step else 0
-    along = min(1, max(0, (aqi - bottom) / (_CATEGORIES[step][0] - bottom)))
-    s.rect(int(3 + step * 20.4) + int(along * 17), 56, 2, 2, gfx.WHITE)
+    _words.text(s, "AIR QUALITY", 3, 2, pictures.PALE, 0)
+    _words.text(s, aqi, 3, 10, color, 4)
+    _words.text(s, words, 3, 43, pictures.WHITE)
+    tick(s, store, now, 0)
 
 
 def tick(s, store, now, t):
-    pass
+    """Haze drifting by, once there is any."""
+    points = []
+    for i in range(14 * _view):
+        x = int((gfx.noise(i) * 150 + t * (3 + gfx.noise(i + 60) * 3)) % 150) - 10
+        y = int(24 + gfx.noise(i + 30) * 28 + math.sin(t * 0.5 + i) * 1.5)
+        if 0 <= x < gfx.WIDTH and not _words.covers(x, y):
+            points.append((x, y, _HAZE[_view - 1]))
+    _dots.move(s, points)

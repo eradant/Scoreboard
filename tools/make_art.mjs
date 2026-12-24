@@ -19,12 +19,12 @@ const LEVELS = 31;
 const context = vm.createContext({Math, Date, Float32Array, Uint8Array});
 vm.runInContext(read('docs/mockups/graphics/art.js') + `;
 globalThis.art = {cache, scenes, draw, vista, fill, ramp, forest, cloud, mount, poly, tree, sunball, moon,
-  px, rect, fbm, step, mix, cl, stars, BAYER, H, W, PINK, reset() {fb.fill(0); sharp.fill(0)}, get fb() {return fb.slice()}}`, context);
+  px, rect, fbm, hash, step, mix, cl, stars, BAYER, H, W, PINK, reset() {fb.fill(0); sharp.fill(0)}, get fb() {return fb.slice()}, set fb(b) {fb.set(b)}}`, context);
 const A = context.art;
 const {px, fbm, mix, step, W, H} = A;
 
 const painted = paint => {A.reset(); paint(); return A.fb};
-const scene = (name, key) => {A.draw(A.scenes.find(s => s.n === name), 0, new Date()); return A.cache[key]};
+const scene = (name, key, t = 0, now = new Date()) => {A.draw(A.scenes.find(s => s.n === name), t, now); return A.cache[key].slice()};
 // Part of a picture, as [pixels, width, height]; see() says which pixels are there at all.
 const save = (name, parts) => {
   const colors = [], count = new Map();
@@ -58,7 +58,7 @@ const save = (name, parts) => {
 
 for (const key of ['ashland', 'shasta', 'bachelor', 'diamond'])
   save('snow_' + key, [{fb: painted(() => A.vista(key))}]);
-const road = scene('Road to the mountain', 'road').slice();
+const road = scene('Road to the mountain', 'road');
 for (let i = 0; i < W * 31 * 3; i++) road[i] *= .3;  // the words go here
 save('road', [{fb: road}]);
 save('powder', [{fb: scene('Powder alert', 'pow')}]);
@@ -104,3 +104,58 @@ const bank = painted(() => {
 });
 for (let p = 0; p < W * H; p++) if (bank[p * 3] + bank[p * 3 + 1] + bank[p * 3 + 2] > 0) seen.add(p);
 save('bank', [{fb: painted(() => night(0x1f3f78))}, {fb: bank, w: 42, h: 60, see: (x, y) => seen.has(y * W + x)}]);
+
+// The other screens. tint() leans a picture toward a color; over() paints more on it.
+const tint = (fb, color, k) => fb.map((v, i) => v * (1 - k) + (color >> 16 - i % 3 * 8 & 255) * k);
+const over = (fb, paint) => {A.reset(); A.fb = fb; paint(); return A.fb};
+const NIGHT = 0x22345f;
+
+const valley = Object.fromEntries(['rain', 'clear', 'snow', 'night', 'fog'].map((kind, i) => [kind, scene('Right now', 'now' + 'rswnf'[i], i * 4)]));
+const puffs = (lit, dark) => () => {A.cloud(84, 20, 16, 6, {seed: 7, lit, dark}); A.cloud(108, 10, 17, 6, {seed: 3, lit, dark}); A.cloud(66, 9, 13, 4, {seed: 5, lit, dark})};
+for (const [kind, fb] of [['rain', valley.rain], ['snow', valley.snow], ['fog', valley.fog],
+  ['cloudy', tint(valley.rain, 0x93a4b8, .16)], ['thunder', tint(valley.rain, 0x1c2040, .3)]]) {
+  save('now_' + kind, [{fb}]);
+  save('now_' + kind + '_night', [{fb: tint(fb, NIGHT, .6)}]);
+}
+save('now_clear', [{fb: valley.clear}]);
+save('now_clear_night', [{fb: valley.night}]);
+save('now_partly', [{fb: over(valley.clear, puffs(0xffffff, 0x8fb0d0))}]);
+save('now_partly_night', [{fb: over(valley.night, puffs(0x46557c, 0x141c34))}]);
+
+for (const [name, key, hour] of [['night', 'n', 0], ['morning', 'm', 8], ['day', 'd', 12], ['evening', 'e', 17]])
+  save('clock_' + name, [{fb: scene('Clock', 'clock' + key, 0, new Date(2026, 0, 1, hour))}]);
+
+// The sky through one day, midnight to midnight, with the sun up from 7.5 to 16.9.
+save('day', [{fb: painted(() => {
+  A.fill((x, y) => {
+    const h = x / 128 * 24, v = y / 50, day = step(7.1, 9, h) * (1 - step(15.2, 17, h));
+    const dusk = Math.exp(-(((h - 16.9) / .9) ** 2)) + Math.exp(-(((h - 7.5) / .9) ** 2));
+    const c = mix(A.ramp([[0, 0x02040f], [1, 0x101f4c]], v), A.ramp([[0, 0x0a2c5c], [1, 0x6fb1e0]], v), day);
+    return mix(c, A.ramp([[0, 0x2c1a4e], [.5, 0xa83f5e], [1, 0xffa048]], v), A.cl(dusk) * .85);
+  });
+  for (let i = 0; i < 70; i++) {
+    const x = (A.hash(i, 2) * 64 + 98) % 128;
+    px(x, A.hash(i, 3) * 38, 0xdfe6ff, .3 + A.hash(i, 4) * .6);
+  }
+})}]);
+
+save('river', [{fb: scene('River right now', 'riv')}]);
+
+const air = [0, 4, 8].map(t => scene('Air quality', 'air' + [42, 104, 187][t / 4], t));
+save('air_0', [{fb: air[0]}]);
+save('air_1', [{fb: air[0].map((v, i) => v * .6 + air[1][i] * .4)}]);
+save('air_2', [{fb: air[1]}]);
+save('air_3', [{fb: air[2]}]);
+
+save('sun_moon', [{fb: scene('Sun and moon', 'sm')}]);
+save('night_sky', [{fb: scene('Night sky', 'ns')}]);
+save('sky_event', [{fb: scene('Next sky event', 'ev')}]);
+
+// The map, with the river on it and then the river's course as (column, row) pairs.
+const course = vm.runInContext(`(() => {${read('docs/mockups/graphics/art.js').match(/const LL=[\s\S]*?(?=\n    paint\('map')/)[0]}; return pts})()`, context);
+scene('Down the Rogue', 'map');
+save('map', [{fb: over(A.cache.map, () => course.forEach(([x, y], i) => {
+  px(x, y, 0x4fb4ff); px(x, y + 1, 0x2a7fd8);
+  if (i / course.length > .72) px(x + 1, y, 0x4fb4ff);
+}))}]);
+fs.appendFileSync(path.join(ROOT, 'art', 'map.bin'), Buffer.from(course.flatMap(([x, y]) => [Math.floor(x), Math.floor(y)])));

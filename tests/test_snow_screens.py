@@ -248,17 +248,34 @@ class Next24Tests(unittest.TestCase):
     def test_title_high_low_and_times(self):
         self.assertEqual(
             strings(drawn(next_24, fixture_store())),
-            ["NEXT 24H", "HI 49°", "LO 34°", "NOW", "11P", "5A", "11A"])
+            ["HI 49°", "LO 34°", "NOW", "11P", "5A", "11A"])
 
-    def test_snow_is_drawn_as_bars(self):
-        def bars(amount):
-            s = drawn(next_24, self.store([30] * 24, amount))
-            return len([at for at, color in lit(s).items()
-                        if color == gfx.ICE and 45 <= at[1] < 55])
+    def wet(self, snow, rain):
+        """Columns that change as an hour from the sixth to the eleventh is wet."""
+        store = self.store([30 + i for i in range(24)])
+        rows = store.get("home")["hours"]
+        for i in range(6, 12):
+            rows[i] = rows[i][:2] + (snow, rain, 0, 0)
+        s = drawn(next_24, store)
+        first = lit(s)
+        found = set()
+        for i in range(1, 40):
+            next_24.tick(s, store, NOW, i * 0.3)
+            found |= {at[0] for at, color in set(lit(s).items()) ^ set(first.items())}
+        return found
 
-        self.assertEqual(bars(0), 0)
-        self.assertEqual(bars(0.01), 24 * 4)
-        self.assertGreater(bars(1), bars(0.1))
+    def test_rain_and_snow_fall_only_in_their_hours(self):
+        for snow, rain in ((0.2, 0), (0, 0.1), (0.2, 0.1)):
+            columns = self.wet(snow, rain)
+            self.assertTrue(columns)
+            self.assertTrue(all(31 <= x <= 64 for x in columns), columns)
+        self.assertEqual(self.wet(0, 0), set())
+
+    def test_the_days_snow_is_added_up(self):
+        self.assertIn('SNOW 5"', strings(drawn(next_24,
+                                               self.store([30] * 24, 0.2))))
+        self.assertNotIn("SNOW", " ".join(strings(
+            drawn(next_24, self.store([30] * 24, 0.01)))))
 
     def test_hours_already_past_are_left_out(self):
         store = self.store([90] * 5 + [30] * 19, arrived=NOW - 5 * 3600)
@@ -269,16 +286,15 @@ class Next24Tests(unittest.TestCase):
 
     def test_no_hours_at_all(self):
         self.assertEqual(strings(drawn(next_24, self.store([]))),
-                         ["NEXT 24H", "HI --", "LO --"])
+                         ["HI --", "LO --"])
 
-    def test_a_dot_runs_along_the_curve(self):
-        store = fixture_store()
-        s = drawn(next_24, store)
-        next_24.tick(s, store, NOW, 1.0)
-        first = lit(s)
-        next_24.tick(s, store, NOW, 2.0)
-        changed = set(first.items()) ^ set(lit(s).items())
-        self.assertTrue(0 < len(changed) <= 4, changed)
+    def test_the_sky_starts_at_this_hour(self):
+        noon = timeutil.parse_iso("2026-12-22T20:00Z")
+        for now, bright in ((noon, True), (noon + 12 * 3600, False)):
+            store = self.store([30] * 24)
+            s = drawn(next_24, store, now)
+            blue = [s._colors[s.bitmap[x, 14]] & 255 for x in range(4)]
+            self.assertEqual(sum(blue) > 40, bright, blue)
 
 
 class RideSaturdayTests(unittest.TestCase):

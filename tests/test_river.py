@@ -114,26 +114,29 @@ class RiverNowTests(unittest.TestCase):
     def test_readings(self):
         self.assertEqual(
             strings(drawn(river_now, fixture_store())),
-            ["ROGUE AT GRANTS PASS", "1,370", "CFS", "1.3 FT", "45°F",
-             "51% OF NORMAL", "PAST 7 DAYS"])
+            ["ROGUE AT GRANTS PASS", "1,370", "CFS", "1.3 FT",
+             "51% OF NORMAL", "45°F"])
 
-    def test_a_missing_main_gauge_shows_dashes_and_the_past_week(self):
+    def test_a_missing_main_gauge_shows_dashes(self):
         for values in (dict(cfs=None, ft=None, temp_f=None),
                        dict(at=NOW - 13 * HOUR)):
             s = drawn(river_now,
                       river_store((config.GRANTS_PASS,), **values))
             self.assertEqual(
                 strings(s),
-                ["ROGUE AT GRANTS PASS", "--", "CFS", "-- FT", "--°F",
-                 "--% OF NORMAL", "PAST 7 DAYS"])
-            self.assertTrue([at for at in lit(s) if at[1] >= 52])
+                ["ROGUE AT GRANTS PASS", "--", "CFS", "-- FT",
+                 "--% OF NORMAL", "--°F"])
 
-    def test_no_water_without_a_past_week(self):
-        store = fixture_store()
-        store.put("river_week", [], NOW)
-        s = drawn(river_now, store)
-        self.assertNotIn("PAST 7 DAYS", strings(s))
-        self.assertFalse([at for at in lit(s) if at[1] >= 40])
+    def test_the_water_runs_faster_with_more_flow(self):
+        speeds = []
+        for cfs in (1, 1370, 20000, 100000):
+            drawn(river_now, river_store(cfs=cfs))
+            speeds.append(river_now._speed)
+        self.assertEqual(speeds, sorted(speeds))
+        self.assertLess(speeds[0], speeds[2])
+        self.assertLessEqual(speeds[3], 3)
+        drawn(river_now, river_store(cfs=None))
+        self.assertGreater(river_now._speed, 0)
 
     def test_extremes_fit(self):
         for cfs, ft, temp_f in ((1, -0.4, 31.0), (100000, 38.5, 100.0),
@@ -147,27 +150,17 @@ class RiverNowTests(unittest.TestCase):
         self.assertIn("0% OF NORMAL",
                       strings(drawn(river_now, river_store(cfs=1))))
 
-    def test_only_a_few_pixels_of_the_water_move(self):
+    def test_only_the_water_moves(self):
         store = fixture_store()
         s = drawn(river_now, store)
         first = lit(s)
-        river_now.tick(s, store, NOW, 0.12)  # the flecks have moved by one
+        river_now.tick(s, store, NOW, 1.0)
         second = lit(s)
         changed = [at for at in set(first) | set(second)
                    if first.get(at) != second.get(at)]
         self.assertTrue(changed)
-        self.assertLess(len(changed), 80)
-        self.assertTrue(all(y >= 42 for _, y in changed))
-        self.assertFalse(getattr(river_now, "STILL", False))
-
-    def test_the_stale_marker_survives_the_moving_water(self):
-        store = fixture_store()
-        s = drawn(river_now, store)
-        s.rect(126, 62, 2, 2, gfx.SUN)
-        for i in range(60):
-            river_now.tick(s, store, NOW, i * 0.12)
-            for at in ((126, 62), (127, 62), (126, 63), (127, 63)):
-                self.assertEqual(lit(s).get(at), gfx.snap(gfx.SUN), i)
+        self.assertLess(len(changed), 260)
+        self.assertTrue(all(y >= 34 for _, y in changed))
 
 
 class HeadlineTests(unittest.TestCase):
@@ -338,82 +331,38 @@ class DownTheRogueTests(unittest.TestCase):
     def test_readings(self):
         self.assertEqual(
             strings(drawn(down_the_rogue, fixture_store())),
-            ["THE ROGUE", "CFS", "DODGE", "1,110", "RAYGOLD", "1,260",
-             "GRANTS P", "1,370", "AGNESS", "3,780",
-             "APPLEGATE 147", "ILLINOIS 1,160"])
+            ["1,110", "DODGE", "1,370", "GRANTS PASS", "3,780", "AGNESS",
+             "CFS"])
 
     def test_one_missing_gauge_shows_dashes_and_the_rest_draw(self):
         for values in (dict(cfs=None), dict(at=NOW - 13 * HOUR),
                        dict(at=None)):
             found = strings(drawn(down_the_rogue,
-                                  river_store(("14359000",), **values)))
-            self.assertEqual(found[5], "--")
-            self.assertEqual(found[3], "1,110")
-        found = strings(drawn(down_the_rogue, river_store(cfs=None)))
-        self.assertIn("APPLEGATE --", found)
+                                  river_store(("14372300",), **values)))
+            self.assertEqual(found[4], "--")
+            self.assertEqual(found[0], "1,110")
 
-    def test_tributary_names_stay_whole_and_the_numbers_shorten(self):
-        def bottom(applegate, illinois):
-            store = fixture_store()
-            store.get("river")["14366000"]["cfs"] = applegate
-            store.get("river")["14377100"]["cfs"] = illinois
-            s = drawn(down_the_rogue, store)
-            left, right = sorted((b for b in s.boxes.values() if b[2] == 57),
-                                 key=lambda b: b[1])
-            self.assertTrue(left[1] >= 0 and right[3] <= 128)
-            self.assertGreaterEqual(right[1] - left[3], 3, (left, right))
-            return left[0], right[0]
-
-        self.assertEqual(bottom(147, 100000),
-                         ("APPLEGATE 147", "ILLINOIS 100,000"))
-        self.assertEqual(bottom(100000, 100000),
-                         ("APPLEGATE 100K", "ILLINOIS 100K"))
-        self.assertEqual(bottom(12345, 99949),
-                         ("APPLEGATE 12.3K", "ILLINOIS 99.9K"))
-        self.assertEqual(bottom(99999, 99950),
-                         ("APPLEGATE 100K", "ILLINOIS 100K"))
-        for flows in ((1, 1), (None, 100000), (100000, None), (999, 100000),
-                      (99999, 99999)):
-            for name, text in zip(("APPLEGATE ", "ILLINOIS "),
-                                  bottom(*flows)):
-                self.assertTrue(text.startswith(name), text)
-
-    def widths(self, store):
-        """Rows of river in the columns by the first and last gauges."""
-        s = drawn(down_the_rogue, store)
-        return tuple(len([y for y in range(25, 38) if (x, y) in lit(s)])
-                     for x in (6, 120))
-
-    def test_the_river_widens_with_its_flow(self):
-        low = self.widths(river_store(cfs=300))
-        high = self.widths(river_store(cfs=5000))
-        for a, b in zip(low, high):
-            self.assertLess(a, b)
-        upstream, downstream = self.widths(fixture_store())
-        self.assertLess(upstream, downstream)
-
-    def test_extremes_fit_and_the_river_stays_clear_of_the_labels(self):
+    def test_extremes_fit(self):
         for cfs in (1, 58000, 100000, None):
             with self.subTest(cfs):
-                s = drawn(down_the_rogue, river_store(cfs=cfs))
-                assert_readable(self, s)
-                bottom = sorted((b[1], b[3]) for b in s.boxes.values()
-                                if b[2] == 57)
-                self.assertGreaterEqual(bottom[1][0] - bottom[0][1], 3)
-                for box in s.boxes.values():
-                    self.assertTrue(box[4] <= 24 or box[2] >= 39, box)
-                rows = {y for x, y in lit(s) if x in (0, 60, 127)
-                        and 24 <= y < 39}
-                self.assertTrue(rows)
-                self.assertFalse(rows - set(range(25, 38)))
+                assert_readable(self, drawn(down_the_rogue,
+                                            river_store(cfs=cfs)))
 
-    def test_is_still(self):
-        self.assertTrue(down_the_rogue.STILL)
-        store = fixture_store()
-        s = drawn(down_the_rogue, store)
-        picture = lit(s)
-        down_the_rogue.tick(s, store, NOW, 2.0)
-        self.assertEqual(lit(s), picture)
+    def test_glints_follow_the_course_to_the_sea(self):
+        s = drawn(down_the_rogue, fixture_store())
+        course = down_the_rogue._course
+        self.assertGreater(len(course), 200)
+        points = list(zip(course[::2], course[1::2]))
+        self.assertGreater(points[0][0], 120)
+        self.assertLess(points[-1][0], 14)
+        for (ax, ay), (bx, by) in zip(points, points[1:]):
+            self.assertLessEqual(max(abs(ax - bx), abs(ay - by)), 3)
+        for name, _, (x, y), *_ in down_the_rogue._ALONG:
+            self.assertLessEqual(min(abs(x - a) + abs(y - b)
+                                     for a, b in points), 2, name)
+        first = lit(s)
+        down_the_rogue.tick(s, fixture_store(), NOW, 2.0)
+        self.assertNotEqual(lit(s), first)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 import math
 
 import gfx
+import pictures
 import sky
 import timeutil
 
@@ -10,36 +11,39 @@ NAME = "sun_moon"
 NEEDS = ()
 STILL = True
 
-_ARC = 0x6D6D92
-_UNLIT = 0x242449
-_CRATER = 0x9292B6
-_LIT = 0xDBDBDB
-_PINK = 0xFF4992
-_MOON_X, _MOON_Y, _R = 110, 18, 11
+_UNLIT = gfx.eye(0x141826)
+_CORE = gfx.eye(0xFFF3B8)
+_MOON_X, _MOON_Y, _R = 109, 19, 13  # where the picture has a full moon
+
+_words = gfx.Words(edge=True)
 
 
 def _on_arc(fraction):
     """Where the sun is that fraction of the way from rising to setting."""
     angle = math.pi * (1 - fraction)
-    return (math.floor(45 + 38 * math.cos(angle) + 0.5),
-            math.floor(45 - 36 * math.sin(angle) + 0.5))
+    return (math.floor(42 + 36 * math.cos(angle) + 0.5),
+            math.floor(47 - 37 * math.sin(angle) + 0.5))
 
 
-def _moon(s, percent, waxing):
-    for j in range(-_R, _R + 1):
-        half = math.sqrt(_R * _R + 5 - j * j)
+def _shadow(s, percent, waxing):
+    """Cover the part of the full moon that is not lit."""
+    for j in range(-_R - 1, _R + 1):
+        reach = (_R + 0.5) ** 2 - (j + 0.5) ** 2
+        if reach <= 0:
+            continue
+        half = math.sqrt(reach)
         edge = half * (1 - percent / 50)  # where light ends, for waxing
-        for i in range(-_R, _R + 1):
-            if i * i + j * j > _R * _R + 5:
-                continue
-            if (i if waxing else -i) < edge:
-                rgb = _UNLIT
-            elif (i + 4) ** 2 + (j + 3) ** 2 < 8 or (
-                    (i - 4) ** 2 + (j - 4) ** 2 < 6):
-                rgb = _CRATER
-            else:
-                rgb = _LIT
-            s.px(_MOON_X + i, _MOON_Y + j, rgb)
+        for i in range(math.floor(-half), math.ceil(half)):
+            if (i + 0.5 if waxing else -i - 0.5) < edge:
+                s.px(_MOON_X + i, _MOON_Y + j, _UNLIT)
+
+
+def _phase(percent, waxing):
+    if percent >= 99:
+        return "FULL MOON"
+    if percent <= 1:
+        return "NEW MOON"
+    return "%d%% %s" % (percent, "WAXING" if waxing else "WANING")
 
 
 def _time(epoch):
@@ -47,26 +51,21 @@ def _time(epoch):
 
 
 def draw(s, store, now):
-    s.clear()
+    _words.clear()
+    pictures.show(s, "sun_moon")
     rise, sets = sky.sun_times(store.settings, now)
-    s.rect(0, 46, 90, 1, 0x926D24)
-    s.rect(0, 47, 90, 1, 0x492400)
-    for i in range(31):
-        x, y = _on_arc(i / 30)
-        s.px(x, y, _ARC)
+    percent, waxing = timeutil.moon(now)
+    _shadow(s, percent, waxing)
     if rise <= now <= sets:
         x, y = _on_arc((now - rise) / (sets - rise))
-        s.disc(x, y, 4, gfx.SUN)
-        s.rect(0, 48, 90, 3, 0)
-    s.text(_time(rise), 2, 54, gfx.HOT)
-    s.text(_time(sets), 88, 54, _PINK, 1, 1)
+        s.disc(x, y, 4, pictures.SUN)
+        s.disc(x - 1, y - 1, 2, _CORE)
     minutes = (sets - rise + 30) // 60
-    s.text("%dH %02dM" % (minutes // 60, minutes % 60), 45, 34, gfx.WHITE,
-           0, 0.5)
-    percent, waxing = timeutil.moon(now)
-    _moon(s, percent, waxing)
-    s.text("%d%%" % percent, _MOON_X, 35, gfx.WHITE, 1, 0.5)
-    s.text("WAXING" if waxing else "WANING", _MOON_X, 48, gfx.DIM, 0, 0.5)
+    _words.text(s, "%dH %02dM" % (minutes // 60, minutes % 60), 42, 28,
+                pictures.WHITE, 0, 0.5)
+    _words.text(s, _time(rise), 3, 54, pictures.SUN)
+    _words.text(s, _time(sets), 80, 54, pictures.PINK, 1, 1)
+    _words.text(s, _phase(percent, waxing), 126, 56, pictures.PALE, 0, 1)
 
 
 def tick(s, store, now, t):

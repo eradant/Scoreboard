@@ -20,7 +20,7 @@ import timeutil
 from fakes import NOW, SETTINGS, fixture_store
 from rotation import Rotation
 from store import Store
-from test_screens import drawn, lit, overlaps, strings
+from test_screens import bright_beside_text, drawn, lit, overlaps, strings
 
 NAMES = ("smoke", "wildfire", "sun_moon", "night_sky", "sky_event",
          "best_time")
@@ -46,9 +46,12 @@ def fires_data(fires, capped=False, count=None):
             "capped": capped, "nearest": fires[:10]}
 
 
-def bright_around_text(s):
-    """Pixels inside a text's box that are neither black, very dim, nor lit
+def bright_around_text(s, screen=None):
+    """What makes text hard to read: on a picture, light next to its letters;
+    elsewhere, pixels inside a text's box that are neither black, very dim, nor lit
     in the color most of the box is."""
+    if hasattr(screen, "pictures"):
+        return bright_beside_text(s)
     found = []
     for string, left, top, right, bottom in s.boxes.values():
         inside = {}
@@ -194,7 +197,7 @@ class SkyEventTests(unittest.TestCase):
             changed = False
             for i in range(60):
                 sky_event.tick(s, store, now, i * 0.1)
-                self.assertEqual(bright_around_text(s), [], i)
+                self.assertEqual(bright_around_text(s, sky_event), [], i)
                 changed = changed or lit(s) != first
             self.assertEqual(changed, moves)
 
@@ -202,18 +205,38 @@ class SkyEventTests(unittest.TestCase):
 class SunMoonTests(unittest.TestCase):
     def test_times_day_length_and_moon(self):
         texts = strings(drawn(sun_moon, empty_store()))
-        self.assertEqual(texts[:3], ["7:39", "4:43", "9H 04M"])
+        self.assertEqual(texts[:3], ["9H 04M", "7:39", "4:43"])
         percent, waxing = timeutil.moon(NOW)
-        self.assertEqual(texts[3:], ["%d%%" % percent, "WAXING"])
+        self.assertEqual(texts[3:], ["%d%% WAXING" % percent])
+        self.assertEqual([sun_moon._phase(*moon) for moon in
+                          ((100, True), (99, False), (50, False), (0, True))],
+                         ["FULL MOON", "FULL MOON", "50% WANING", "NEW MOON"])
+
+    def test_the_shadow_covers_the_unlit_side(self):
+        def lit_columns(percent, waxing):
+            s = drawn(sun_moon, empty_store())
+            sun_moon.pictures.show(s, "sun_moon")
+            sun_moon._shadow(s, percent, waxing)
+            shade = s._slot(sun_moon._UNLIT)
+            return [s.bitmap[x, 19] != shade for x in range(99, 119)]
+
+        self.assertTrue(all(lit_columns(100, True)))
+        self.assertFalse(any(lit_columns(0, True)))
+        self.assertEqual(lit_columns(50, True), [False] * 10 + [True] * 10)
+        self.assertEqual(lit_columns(50, False), [True] * 10 + [False] * 10)
 
     def test_the_sun_is_up_only_in_the_day(self):
         store = empty_store()
-        sun = gfx.snap(gfx.SUN)
-        self.assertNotIn(sun, lit(drawn(sun_moon, store)).values())  # 5 PM
-        xs = []
-        for now in ("2026-12-22T17:00", "2026-12-22T23:00"):
-            s = drawn(sun_moon, store, at(now))
-            xs.append(min(x for (x, y), c in lit(s).items() if c == sun))
+
+        def sun(now):
+            """The left of its core, or None."""
+            s = drawn(sun_moon, store, now)
+            core = sun_moon._CORE & 0xFFFFFF
+            return min((x for x in range(128) for y in range(50)
+                        if s._colors[s.bitmap[x, y]] == core), default=None)
+
+        self.assertIsNone(sun(NOW))  # 5 PM
+        xs = [sun(at(now)) for now in ("2026-12-22T17:00", "2026-12-22T23:00")]
         self.assertLess(xs[0], 30)
         self.assertGreater(xs[1], 50)
 
@@ -255,8 +278,8 @@ class NightSkyTests(unittest.TestCase):
 
     def test_fixture_pass_and_planets(self):
         texts = strings(drawn(night_sky, fixture_store()))
-        # Not today's, so the day takes the place of "ISS", named above.
-        self.assertEqual(texts[:2], ["ISS PASS", "THU 6:56 AM"])
+        # Not today's, so the day is named.
+        self.assertEqual(texts[:2], ["STATION PASS", "THU 6:56 AM"])
         for line in tables.PLANETS[2026, 12].split("\n"):
             self.assertIn(line, texts)
 
@@ -265,7 +288,8 @@ class NightSkyTests(unittest.TestCase):
         for cloud, word in ((0, "CLEAR"), (50, "PARTLY"), (90, "CLOUDY")):
             store = self.store([(sets + 3600, 6, 40)], cloud)
             texts = strings(drawn(night_sky, store))
-            self.assertEqual(texts[:3], ["ISS 5:43 PM", "6 MIN", word])
+            self.assertEqual(texts[:4],
+                             ["STATION PASS", "5:43 PM", "6 MIN", word])
 
     def test_cloud_for_a_pass_more_than_twelve_hours_off(self):
         store = self.store([(at("2026-12-23T14:45"), 6, 40)], 90)  # 6:45 AM
@@ -280,7 +304,7 @@ class NightSkyTests(unittest.TestCase):
         sets = sky.sun_times(SETTINGS, NOW)[1]
         store = self.store([(sets + 3600, 6, 40)])
         during = strings(drawn(night_sky, store, sets + 3600 + 120))
-        self.assertIn("ISS 5:43 PM", during)
+        self.assertIn("5:43 PM", during)
         after = strings(drawn(night_sky, store, sets + 3600 + 6 * 60))
         self.assertIn("NO VISIBLE PASS", after)
 
@@ -323,11 +347,19 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(config.SMOKE_AQI, 100)
         self.assertNotEqual(smoke.category(100)[1], smoke.category(101)[1])
 
-    def test_the_marker_stays_on_the_scale(self):
-        for aqi in (0, 500, 900):
+    def test_the_view_closes_in_as_the_index_rises(self):
+        views = []
+        for aqi in (42, 80, 130, 175, 250, 900):
+            self.drawn(aqi)
+            views.append(smoke._view)
+        self.assertEqual(views, [0, 1, 2, 3, 3, 3])
+
+    def test_haze_drifts_only_when_there_is_some(self):
+        for aqi, moves in ((42, False), (80, True), (175, True)):
             s = self.drawn(aqi)
-            self.assertTrue([k for k, c in lit(s).items()
-                             if c == gfx.WHITE and k[1] == 56])
+            first = lit(s)
+            smoke.tick(s, None, NOW, 2.0)
+            self.assertEqual(lit(s) != first, moves, aqi)
 
 
 class WildfireTests(unittest.TestCase):
@@ -484,7 +516,7 @@ def hourly_store(now, temp=lambda hour: 60, rain=0, wind=5, aqi=42):
 
 
 class ExtremeTests(unittest.TestCase):
-    def assert_fits(self, s):
+    def assert_fits(self, s, screen):
         boxes = list(s.boxes.values())
         for i, a in enumerate(boxes):
             self.assertGreaterEqual(a[1], 0, a)
@@ -493,19 +525,19 @@ class ExtremeTests(unittest.TestCase):
             self.assertLessEqual(a[4], 64, a)
             for b in boxes[i + 1:]:
                 self.assertFalse(overlaps(a, b), (a, b))
-        # Text sits on black or very dim, never on a brighter fill or a star.
-        self.assertEqual(bright_around_text(s), [])
+        # Text stands out from what is behind it.
+        self.assertEqual(bright_around_text(s, screen), [])
 
     def test_air_and_fires(self):
         store = fixture_store()
         for aqi in (0, 100, 150, 250, 500):
             store.put("air", {"aqi": aqi}, NOW)
-            self.assert_fits(drawn(smoke, store))
+            self.assert_fits(drawn(smoke, store), smoke)
         for count, capped in ((0, False), (1, False), (2, False),
                               (99, False), (100, True)):
             found = [fire("W" * 50, 999999, 100, 75, "NW")] * count
             store.put("fires", fires_data(found, capped, count), NOW)
-            self.assert_fits(drawn(wildfire, store))
+            self.assert_fits(drawn(wildfire, store), wildfire)
 
     def test_sun_and_events_through_two_years(self):
         store = empty_store()
@@ -513,10 +545,10 @@ class ExtremeTests(unittest.TestCase):
         for day in range(0, 740):
             now = NOW + day * timeutil.DAY
             if sky_event.next_event(now):
-                self.assert_fits(drawn(sky_event, store, now))
+                self.assert_fits(drawn(sky_event, store, now), sky_event)
             if day % 7 == 0:
                 for settings in (store, far):
-                    self.assert_fits(drawn(sun_moon, settings, now))
+                    self.assert_fits(drawn(sun_moon, settings, now), sun_moon)
 
     def test_night_sky(self):
         rise, sets = sky.sun_times(SETTINGS, NOW)
@@ -524,10 +556,10 @@ class ExtremeTests(unittest.TestCase):
                                (rise + timeutil.DAY - 3600, 11)):
             store = fixture_store()
             store.put("passes", [(start, minutes, 90)], NOW)
-            self.assert_fits(drawn(night_sky, store))
+            self.assert_fits(drawn(night_sky, store), night_sky)
         for month in range(25):
             self.assert_fits(drawn(night_sky, empty_store(),
-                                   NOW + month * 30 * timeutil.DAY))
+                                   NOW + month * 30 * timeutil.DAY), night_sky)
 
     def test_best_time(self):
         for temp, wind, aqi, rain in ((104, 100, 500, 1), (-8, 100, 500, 0),
@@ -536,7 +568,7 @@ class ExtremeTests(unittest.TestCase):
                 for hour in range(24):
                     now = at(day + "T%02d:00" % hour)
                     store = hourly_store(now, lambda h: temp, rain, wind, aqi)
-                    self.assert_fits(drawn(best_time, store, now))
+                    self.assert_fits(drawn(best_time, store, now), best_time)
 
 
 class SettingsTests(unittest.TestCase):

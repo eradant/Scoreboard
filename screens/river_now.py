@@ -1,29 +1,24 @@
-"""The Rogue at Grants Pass now, over the water of the past week."""
+"""The Rogue at Grants Pass now, running between its banks: faster when the
+flow is higher."""
+
+import math
 
 import config
 import gfx
+import pictures
 import rivers
 import tables
 import timeutil
 
 NAME = "river_now"
 NEEDS = ("river",)
-USES = ("river_week",)
 
-_SHALLOW = 0x0049B6
-_DEEP = 0x002492
-_FLECK = 0x49B6FF
-_DAYS = 7  # how far back the water goes; now is at the right edge
-_BOTTOM = 52  # row of the lowest flow drawn
-_RISE = 10
-_FLECK_ROWS = range(45, gfx.HEIGHT, 4)
-_APART = 23  # columns from one fleck to the next
-_LENGTH = 3
-_SPEED = 9  # columns a second
+_FLECKS = 40
+_GLINTS = [gfx.eye(rgb) for rgb in (0xA9CFE6, 0xD4EEFF, 0xFFFFFF)]
 
 _dots = gfx.Dots()
-_surface = {}  # column -> row of the water's surface
-_shift = None  # how far the flecks have moved
+_words = gfx.Words(edge=True)
+_speed = 1  # 1 at an ordinary flow
 
 
 def median_cfs(month, day):
@@ -36,62 +31,45 @@ def percent_of_normal(cfs, month, day):
     return (cfs * 100 + median // 2) // median
 
 
-def _water(s, store, now, cfs):
-    """The past week's flow as the surface of the river."""
-    _surface.clear()
-    points = [((_DAYS - ago) * (gfx.WIDTH - 1) / _DAYS, flow)
-              for ago, flow in rivers.past_days(store, now, _DAYS)]
-    if cfs is not None:
-        points.append((gfx.WIDTH - 1, cfs))
-    if len(points) < 2:  # one reading says nothing about the week
-        return
-    row = rivers.chart([flow for _, flow in points], _BOTTOM, _RISE)
-    first, last = points[0][0], points[-1][0]
-    for x in range(gfx.WIDTH):
-        if first - 0.5 <= x <= last + 0.5:
-            y = _surface[x] = row(gfx.curve(points, x))
-            s.px(x, y, gfx.WHITE)
-            s.rect(x, y + 1, 1, 5, _SHALLOW)
-            s.rect(x, y + 6, 1, gfx.HEIGHT, _DEEP)
-    s.text("PAST 7 DAYS", 126, 31, gfx.DIM, 0, 1)
-
-
-def _flecks(shift):
-    points = []
-    for y in _FLECK_ROWS:
-        start = (shift - y * 5) % _APART - _APART
-        for left in range(start, gfx.WIDTH, _APART):
-            for x in range(left, left + _LENGTH):
-                if x in _surface and y > _surface[x]:
-                    points.append((x, y, _FLECK))
-    return points
+def _bank(k, side):
+    """The column of a bank, k from 0 far off to 1 near."""
+    return (74 + math.sin(k * 3.4 + 0.4) * 13 * (1 - k * 0.4)
+            + side * (4 + k * k * 62 + k * 8))
 
 
 def draw(s, store, now):
-    global _shift
-    s.clear()
+    global _speed
     _dots.forget()
+    _words.clear()
+    pictures.show(s, "river")
     data = rivers.reading(store, config.GRANTS_PASS, now)
     cfs, ft, temp_f = data["cfs"], data["ft"], data["temp_f"]
-    s.text("ROGUE AT GRANTS PASS", 64, 2, gfx.WHITE, 1, 0.5)
-    width = s.text(rivers.commas(cfs), 3, 13, gfx.ICE, 2)
-    s.text("CFS", 6 + width, 20, gfx.DIM)
-    s.text("-- FT" if ft is None else "%.1f FT" % ft, 126, 12, gfx.WHITE, 1, 1)
-    s.text("--°F" if temp_f is None else "%d°F" % round(temp_f), 126, 21,
-           gfx.SUN, 1, 1)
+    _speed = max(0.6, min(3, math.sqrt(max(cfs or 0, 0) / 2000)))
+    _words.text(s, "ROGUE AT GRANTS PASS", 3, 2, pictures.PALE, 0)
+    width = _words.text(s, rivers.commas(cfs), 3, 10, pictures.icy, 2)
+    _words.text(s, "CFS", 6 + width, 19, pictures.PALE, 0)
+    _words.text(s, "-- FT" if ft is None else "%.1f FT" % ft, 3, 29,
+                pictures.WHITE, 0)
     percent = "--"
     if cfs is not None:
         percent = percent_of_normal(cfs, *timeutil.local(now)[1:3])
         percent = "999+" if percent > 999 else "%d" % percent
-    s.text(percent + "% OF NORMAL", 3, 31, gfx.HOT, 0)
-    _water(s, store, now, cfs)
-    _shift = None
+    _words.text(s, percent + "% OF NORMAL", 3, 37, pictures.HOT, 0)
+    _words.text(s, "--°F" if temp_f is None else "%d°F" % round(temp_f), 126,
+                3, pictures.SUN, 1, 1)
     tick(s, store, now, 0)
 
 
 def tick(s, store, now, t):
-    global _shift
-    shift = int(t * _SPEED)
-    if shift != _shift:
-        _shift = shift
-        _dots.move(s, _flecks(shift))
+    """Flecks of light coming down with the water."""
+    points = []
+    for i in range(_FLECKS):
+        k = (gfx.noise(i) + t * 0.11 * _speed * (0.7 + gfx.noise(i + 70) * 0.6)) % 1
+        k *= math.sqrt(k)
+        y = 34 + int(k * 30)
+        left, right = _bank(k, -1) + 2, _bank(k, 1) - 2
+        x = int(left + (right - left) * gfx.noise(i + 40))
+        for at in range(x, min(x + 1 + int(k * 5), int(right), gfx.WIDTH)):
+            if at >= 0 and not _words.covers(at, y):
+                points.append((at, y, _GLINTS[int(k * 3)]))
+    _dots.move(s, points)

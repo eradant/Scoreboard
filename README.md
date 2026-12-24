@@ -18,7 +18,7 @@ turn.
 | Best time to go out | The best two daylight hours, today or tomorrow | All year |
 | River right now | Flow, height, water temperature, percent of normal | All year |
 | River outlook | Where the river forecast says the flow is going | All year |
-| Down the Rogue | Flow at six gauges along the river and its tributaries | All year |
+| Down the Rogue | Flow at three gauges along the river, on a map from the Cascades to the sea | All year |
 | Smoke and air | Air quality index | All year; every loop June to October |
 | Sun and moon | Sunrise, sunset, day length, moon phase | All year |
 | Night sky | Next space station pass and the planets that are up | All year |
@@ -173,7 +173,7 @@ needs nothing else. Swapping in a different mountain also means changing:
 
 ## Artwork
 
-The snow screens draw their numbers on painted backdrops, kept in `art/`. To make
+Most screens draw their numbers on painted backdrops, kept in `art/`. To make
 those again after changing `docs/mockups/graphics/art.js` or `BRIGHTNESS`, run
 `node tools/make_art.mjs` (it needs Node, but no packages), then deploy.
 

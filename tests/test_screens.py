@@ -147,6 +147,19 @@ class EveryScreenTests(unittest.TestCase):
                 s = drawn(screen, fixture_store(), seconds=3.0)
                 self.assertLess(len(s._colors), 256, screen.NAME)
 
+    def test_motion_spares_the_mark_for_old_data(self):
+        for screen in SCREENS:
+            if screen.NAME == "aurora":  # its field covers the whole panel
+                continue
+            store = fixture_store()
+            s = drawn(screen, store)
+            s.rect(126, 62, 2, 2, gfx.SUN)
+            for i in range(40):
+                screen.tick(s, store, NOW, i * 0.37)
+                for x, y in ((126, 62), (127, 62), (126, 63), (127, 63)):
+                    self.assertEqual(lit(s).get((x, y)), gfx.snap(gfx.SUN),
+                                     screen.NAME)
+
     def test_motion_leaves_no_trail(self):
         for screen in SCREENS:
             if screen.NAME == "aurora":
@@ -191,13 +204,24 @@ class ClockTests(unittest.TestCase):
     def test_snow_falls_behind_the_lettering(self):
         store = fixture_store()
         s = drawn(self.clock, store)
-        ink = {at for at, color in lit(s).items()
-               if color not in (0x24496D, 0xFFFFFF) and at[1] < 40}
+        self.clock.tick(s, store, NOW, 1000.0)
+        _, left, top, right, bottom = next(
+            box for box in s.boxes.values() if box[0] == "5:20")
+        ink = {at for at in lit(s)
+               if left <= at[0] < right and top <= at[1] < bottom}
         before = {at: lit(s)[at] for at in ink}
         for i in range(200):
             self.clock.tick(s, store, NOW, i * 0.1)
             now_lit = lit(s)
             self.assertEqual({at: now_lit.get(at) for at in ink}, before)
+
+    def test_the_picture_follows_the_sun(self):
+        def light(hour):
+            now = timeutil.parse_iso("2026-12-22T08:00Z") + hour * 3600
+            return self.clock._light(fixture_store(), now)
+
+        self.assertEqual([light(hour) for hour in (3, 8, 12, 16, 20)],
+                         ["night", "morning", "day", "evening", "night"])
 
 
 class RightNowTests(unittest.TestCase):
@@ -207,7 +231,7 @@ class RightNowTests(unittest.TestCase):
     def test_readings(self):
         self.assertEqual(
             strings(drawn(self.screen, fixture_store())),
-            ["41°", "46", "HI", "34", "LO", "CLEAR",
+            ["HI 46", "LO 34", "41°", "CLEAR",
              "FEELS 37°   WIND 1 NW"])
 
     def test_every_weather_code_has_words_and_a_picture(self):
@@ -220,17 +244,24 @@ class RightNowTests(unittest.TestCase):
                 self.assertEqual(self.screen.group(code), group, code)
                 s = drawn(self.screen, home_store(code=code), NOON)
                 self.assertNotIn("--", strings(s))
-                self.assertTrue([at for at in lit(s)
-                                 if at[0] < 36 and at[1] < 40], code)
+                self.assertEqual(self.screen._weather, (group, False), code)
+                self.assertGreater(len(lit(s)), 3000, code)
 
-    def test_clear_night_shows_a_moon_and_clear_day_a_sun(self):
-        def icon(now):
-            s = drawn(self.screen, home_store(code=0), now)
-            return {color for at, color in lit(s).items()
-                    if at[0] < 36 and at[1] < 40}
+    def test_night_has_its_own_picture_in_every_weather(self):
+        for code in (0, 2, 3, 45, 61, 71, 95, None):
+            day, night = [drawn(self.screen, home_store(code=code), now)
+                          for now in (NOON, NOW)]
+            self.assertNotEqual(lit(day), lit(night), code)
 
-        self.assertIn(gfx.SUN, icon(NOON))
-        self.assertNotIn(gfx.SUN, icon(NOW))
+    def test_only_wet_weather_and_stars_move(self):
+        for code, now, moves in ((61, NOON, True), (71, NOON, True),
+                                 (95, NOON, True), (0, NOON, False),
+                                 (3, NOON, False), (0, NOW, True)):
+            store = home_store(code=code)
+            s = drawn(self.screen, store, now)
+            first = lit(s)
+            self.screen.tick(s, store, now, 2.2)
+            self.assertEqual(lit(s) != first, moves, code)
 
 
 class AuroraTests(unittest.TestCase):

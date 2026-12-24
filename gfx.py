@@ -16,6 +16,7 @@ except ImportError:
 
 WIDTH = 128
 HEIGHT = 64
+MARK_X, MARK_Y = 126, 62  # the dot for old data covers the corner from here
 _SLOTS = 256
 
 # The mockup's colors.
@@ -48,6 +49,9 @@ def snap(rgb):
 _EXACT = 1 << 24  # marks a color that is not to be rounded to eight levels
 
 
+_FAINTEST = 10  # less would be shown brighter than it is, and tint the dark
+
+
 def eye(rgb):
     """The color that looks on the panel as rgb looks on a computer screen.
 
@@ -57,7 +61,9 @@ def eye(rgb):
     """
     light = _EXACT
     for shift in (16, 8, 0):
-        light |= int(255 * ((rgb >> shift & 255) / 255) ** 2.2 + 0.5) << shift
+        value = int(255 * ((rgb >> shift & 255) / 255) ** 2.2 + 0.5)
+        if value >= _FAINTEST:
+            light |= value << shift
     return light
 
 
@@ -128,19 +134,10 @@ class Words:
         return width
 
     def covers(self, x, y):
-        return any(left <= x < right and top <= y < bottom
-                   for left, top, right, bottom in self._boxes)
-
-
-def stars(surface, count, words):
-    """A fixed scattering of stars, keeping clear of the words and a pixel
-    from anything else drawn."""
-    for i in range(count):
-        x, y = int(noise(i) * WIDTH), int(noise(i + 77) * HEIGHT)
-        if not (words.covers(x, y)
-                or any(surface.peek(x + dx, y + dy)
-                       for dx in (-1, 0, 1) for dy in (-1, 0, 1))):
-            surface.px(x, y, 0xB6B6DB if math.sin(i * 2) > 0.2 else 0x494992)
+        for left, top, right, bottom in self._boxes:  # any() is slower
+            if left <= x < right and top <= y < bottom:
+                return True
+        return False
 
 
 def _levels(key):
@@ -183,15 +180,15 @@ class Surface:
         self._colors = [0]  # palette slot -> color
         self._fill(0, 0, WIDTH, HEIGHT, 0)
 
-    def load(self, slots):
-        """Set every pixel from a bytearray of palette slots, row by row."""
+    def load(self, slots, rows=HEIGHT):
+        """Set the top rows from a bytearray of palette slots, row by row."""
         bitmap = self.bitmap
         if hasattr(bitmaptools, "arrayblit"):
             # 9.1.1 requires all four corners; x2 and y2 are outside.
-            bitmaptools.arrayblit(bitmap, slots, 0, 0, WIDTH, HEIGHT)
+            bitmaptools.arrayblit(bitmap, slots, 0, 0, WIDTH, rows)
             return
         at = 0
-        for y in range(HEIGHT):
+        for y in range(rows):
             for x in range(WIDTH):
                 bitmap[x, y] = slots[at]
                 at += 1
@@ -356,13 +353,16 @@ class Dots:
     def move(self, surface, points, behind=False):
         """Take the old dots away and draw one at each (x, y, rgb).
 
-        behind draws only where the picture is black.
+        behind draws only where the picture is black. The corner that app.py
+        marks when data is old is left alone.
         """
         # Newest first, so that a pixel with two dots gets its own color back.
         for x, y, slot in reversed(self._covered):
             surface.poke(x, y, slot)
         self._covered = []
         for x, y, rgb in points:
+            if x >= MARK_X and y >= MARK_Y:
+                continue
             under = surface.peek(x, y)
             if behind and under:
                 continue
